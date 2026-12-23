@@ -20,11 +20,15 @@
     "validate:data": "node scripts/validate-dataset.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "check": "npm run typecheck && npm run validate:data && npm test"
+    "check": "npm run typecheck && npm run validate:data && npm test",
+    "dev:api": "node --watch --env-file-if-exists=.env apps/api/src/index.ts",
+    "start:api": "node --env-file-if-exists=.env apps/api/src/index.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/sdk": "1.32.3"
   }
 }

@@ -5,14 +5,20 @@ A phase is ticked only after its checks have run and passed.
 - [x] 1. Repository and dataset: workspace, dataset schemas, validator, tests
 - [x] 2. Architecture and database design
 - [x] 3. Database and seeding
-- [ ] 4. Authentication and `POST /api/eval/token`
-- [ ] 5. Commerce API
-- [ ] 6. Guardrail service
-- [ ] 7. MCP server
-- [ ] 8. Confirmation and order lifecycle
+- [x] 4. Authentication and `POST /api/eval/token`
+- [x] 5. Commerce API
+- [x] 6. Guardrail service
+- [x] 7. MCP server
+- [x] 8. Confirmation and order lifecycle
 - [ ] 9. Genie agent
 - [ ] 10. Web app and streaming
 - [ ] 11. Evaluation script
 - [ ] 12. Security testing
 - [ ] 13. Documentation and deployment
 - [ ] 14. Final evaluation and publication
+
+Found along the way:
+
+- No city sells everything. Biryani exists only in Mumbai, Hyderabad and Chennai; desserts only in Bengaluru, Delhi and Pune. Intents 5, 15, 20, 29 and 34 ask for something their city does not sell.
+- Intent 6 names a restaurant that does not exist.
+- One full test run failed with "Vitest failed to find the runner" before any test started. It has not happened again and the cause is unknown.
