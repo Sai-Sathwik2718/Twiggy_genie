@@ -1,0 +1,26 @@
+# dependencies and build output
+node_modules/
+.next/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# secrets: only the example file is ever committed
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# local state
+.data/
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# original dataset download; the copy the project uses will live in data/
+1797832421911-twiggy_genie_v1/
