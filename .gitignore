@@ -24,3 +24,4 @@ Thumbs.db
 
 # original dataset download; the copy the project uses will live in data/
 1797832421911-twiggy_genie_v1/
+packages/core/src/generated/

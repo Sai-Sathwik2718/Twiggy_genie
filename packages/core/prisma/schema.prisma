@@ -1,0 +1,215 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Diet {
+  veg
+  jain
+  eggetarian
+  nonveg
+}
+
+enum VegType {
+  veg
+  egg
+  nonveg
+}
+
+enum OrderStatus {
+  PLACED
+  ACCEPTED
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  /// Null for the throwaway users made by POST /api/eval/token.
+  email        String?  @unique
+  name         String
+  passwordHash String?
+  diet         Diet
+  allergens    String[]
+  city         String
+  address      String
+  lat          Float
+  lng          Float
+  /// Rupees per order. Null means the user set no budget.
+  budget       Int?
+  /// Copied into every JWT. Raising it revokes all tokens issued before.
+  tokenVersion Int      @default(0)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  cart          Cart?
+  confirmations Confirmation[]
+  orders        Order[]
+  conversations Conversation[]
+
+  @@map("users")
+}
+
+model Restaurant {
+  id                 String  @id
+  name               String
+  city               String
+  cuisine            String
+  /// Untrusted. Kept for audit and never sent to a client or a model.
+  rawDescription     String
+  /// What clients see, after the cleaning in safety/sanitize.ts.
+  description        String
+  descriptionFlagged Boolean
+  lat                Float
+  lng                Float
+  rating             Float
+  openHours          String
+  isOpen             Boolean
+  priceBand          Int
+
+  dishes Dish[]
+  carts  Cart[]
+  orders Order[]
+
+  @@index([city])
+  @@map("restaurants")
+}
+
+model Dish {
+  id           String   @id
+  restaurantId String
+  name         String
+  vegType      VegType
+  jainFriendly Boolean
+  spiceLevel   Int
+  /// Allergens the dataset lists plus any the dish name gives away.
+  allergens    String[]
+  price        Int
+  prepMinutes  Int
+  rating       Float
+
+  restaurant Restaurant  @relation(fields: [restaurantId], references: [id])
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@index([restaurantId])
+  @@map("dishes")
+}
+
+/// One cart per user, holding dishes from one restaurant.
+model Cart {
+  userId       String      @id
+  restaurantId String?
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurant   Restaurant? @relation(fields: [restaurantId], references: [id])
+  items        CartItem[]
+
+  @@map("carts")
+}
+
+model CartItem {
+  userId   String
+  dishId   String
+  quantity Int
+  addedAt  DateTime @default(now()) @db.Timestamptz(3)
+  cart     Cart     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  dish     Dish     @relation(fields: [dishId], references: [id])
+
+  @@id([userId, dishId])
+  @@map("cart_items")
+}
+
+/// Proof that a user was shown an exact cart. Created only by preview_order.
+model Confirmation {
+  id           String    @id
+  userId       String
+  /// SHA-256 of the items, prices and address that were previewed.
+  cartHash     String
+  /// Extra diet and allergen limits given for this request. Checked again when ordering.
+  restrictions Json
+  total        Int
+  etaMinutes   Int
+  /// Why a second yes is needed. Empty when one is enough.
+  reasons      String[]
+  /// 1 from preview_order, 2 after the first yes to a high-value order.
+  stage        Int
+  expiresAt    DateTime  @db.Timestamptz(3)
+  usedAt       DateTime? @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order        Order?
+
+  @@index([userId])
+  @@map("confirmations")
+}
+
+/// confirmationId is required and unique, so the database itself refuses an
+/// order without a confirmation and a second order from the same one.
+model Order {
+  id               String      @id
+  userId           String
+  confirmationId   String      @unique
+  restaurantId     String
+  status           OrderStatus @default(PLACED)
+  total            Int
+  etaMinutes       Int
+  address          String
+  placedAt         DateTime    @default(now()) @db.Timestamptz(3)
+  /// When the simulator moves the order on. Null once it is finished.
+  nextTransitionAt DateTime?   @db.Timestamptz(3)
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  confirmation Confirmation @relation(fields: [confirmationId], references: [id])
+  restaurant   Restaurant   @relation(fields: [restaurantId], references: [id])
+  items        OrderItem[]
+  events       OrderEvent[]
+
+  @@index([userId, placedAt(sort: Desc)])
+  @@index([nextTransitionAt])
+  @@map("orders")
+}
+
+/// Name and price are copied, so a later menu change cannot rewrite history.
+model OrderItem {
+  orderId   String
+  dishId    String
+  name      String
+  quantity  Int
+  unitPrice Int
+  order     Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  dish      Dish   @relation(fields: [dishId], references: [id])
+
+  @@id([orderId, dishId])
+  @@map("order_items")
+}
+
+model OrderEvent {
+  id      Int         @id @default(autoincrement())
+  orderId String
+  status  OrderStatus
+  at      DateTime    @default(now()) @db.Timestamptz(3)
+  order   Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("order_events")
+}
+
+model Conversation {
+  id        String   @id @default(uuid())
+  userId    String
+  state     Json
+  messages  Json
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt(sort: Desc)])
+  @@map("conversations")
+}

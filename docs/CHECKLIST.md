@@ -3,8 +3,8 @@
 A phase is ticked only after its checks have run and passed.
 
 - [x] 1. Repository and dataset: workspace, dataset schemas, validator, tests
-- [ ] 2. Architecture and database design
-- [ ] 3. Database and seeding
+- [x] 2. Architecture and database design
+- [x] 3. Database and seeding
 - [ ] 4. Authentication and `POST /api/eval/token`
 - [ ] 5. Commerce API
 - [ ] 6. Guardrail service
