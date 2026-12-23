@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.png binary
+*.ico binary
+# byte-for-byte copies of the official dataset
+data/** -text
