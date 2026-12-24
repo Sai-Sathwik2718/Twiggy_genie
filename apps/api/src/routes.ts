@@ -55,7 +55,7 @@ export function apiRoutes(shop: Commerce, tokens: Tokens, config: Config, model:
     res.status(201).json({ user: publicUser(user) });
   });
   // Also per account: a client can fake its address, but not the account it is guessing at.
-  const perAccount = rateLimit(20, 600, (req) => String(req.body?.email).trim().toLowerCase().slice(0, 200));
+  const perAccount = rateLimit(20, 600, { by: (req) => String(req.body?.email).trim().toLowerCase().slice(0, 200) });
   api.post("/auth/login", rateLimit(20, 600), perAccount, async (req, res) => {
     const { email, password } = z.object({ email: z.string().max(200), password: z.string().max(200) }).parse(req.body);
     const user = await logIn(db, email, password);
@@ -103,13 +103,18 @@ export function apiRoutes(shop: Commerce, tokens: Tokens, config: Config, model:
   api.get("/orders/:id", signedIn, async (req, res) => void res.json(await shop.order(authOf(res).user, String(req.params.id))));
   api.post("/orders/:id/cancel", signedIn, async (req, res) => void res.json(await shop.cancel(authOf(res).user, String(req.params.id))));
 
-  api.use("/chat", chatRoutes(shop, tokens, model));
+  api.use("/chat", chatRoutes(shop, tokens, model, config.chatTurnsPerHour));
 
   /** Live cart and order updates. */
   api.get("/events", signedIn, (_req, res) => {
+    const { user, token } = authOf(res);
     const send = openStream(res);
     send("ready", {});
-    res.on("close", shop.subscribe(authOf(res).user.id, (e) => send(e.type, e.data)));
+    // Checked before every event, because the token can expire or be revoked while the stream is open.
+    let last = Promise.resolve();
+    res.on("close", shop.subscribe(user.id, (e) => {
+      last = last.then(async () => void ((await tokens.verify(token)) ? send(e.type, e.data) : res.end())).catch(() => void res.end());
+    }));
   });
   return api;
 }

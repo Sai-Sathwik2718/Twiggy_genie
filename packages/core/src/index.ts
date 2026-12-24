@@ -8,6 +8,7 @@ export * from "./query.ts";
 export * from "./safety/allergens.ts";
 export * from "./safety/guardrails.ts";
 export * from "./safety/sanitize.ts";
+export * from "./safety/stated.ts";
 export * from "./seed.ts";
 export * from "./service.ts";
 export * from "./users.ts";

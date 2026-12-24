@@ -15,6 +15,10 @@ export interface Config {
   /** Browser origins allowed to call /api from another domain. The web app proxies /api, so it needs none. */
   corsOrigins: string[];
   secureCookies: boolean;
+  /** How many proxies in front of the API add to X-Forwarded-For. 0 ignores that header, because a client can write anything in it. */
+  trustProxy: number;
+  /** All users together. Keeps a public site from running up the language model's bill. */
+  chatTurnsPerHour: number;
   confirmationTtlSeconds: number;
   stageSeconds: number[];
   /** Null switches Genie off. Everything else still works. */
@@ -39,5 +43,6 @@ export function loadConfig(): Config {
     port: number("PORT", 8787), llm: loadLlm(), databaseUrl: DATABASE_URL, jwtSecret: JWT_SECRET, stageSeconds,
     corsOrigins: (process.env.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     secureCookies: process.env.NODE_ENV === "production", confirmationTtlSeconds: number("CONFIRMATION_TTL_SECONDS", 600),
+    trustProxy: number("TRUST_PROXY", 0), chatTurnsPerHour: number("CHAT_TURNS_PER_HOUR", 1000),
   };
 }

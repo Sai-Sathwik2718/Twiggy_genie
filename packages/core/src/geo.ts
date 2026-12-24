@@ -32,18 +32,18 @@ export const AREAS: Record<City, Record<string, Point>> = {
   },
 };
 
-const ALIASES: Record<string, City> = { bangalore: "Bengaluru", bombay: "Mumbai", "new delhi": "Delhi", madras: "Chennai", poona: "Pune" };
+const ALIASES = new Map<string, City>([["bangalore", "Bengaluru"], ["bombay", "Mumbai"], ["new delhi", "Delhi"], ["madras", "Chennai"], ["poona", "Pune"]]);
 
 export function normalizeCity(raw: string): City {
   const key = raw.trim().toLowerCase();
-  const city = ALIASES[key] ?? CITIES.find((c) => c.toLowerCase() === key);
+  const city = ALIASES.get(key) ?? CITIES.find((c) => c.toLowerCase() === key);
   if (!city) throw new DomainError("UNKNOWN_CITY", `Twiggy does not deliver in "${raw}". Cities: ${CITIES.join(", ")}.`);
   return city;
 }
 
 export function locate(city: City, area?: string): Point & { area: string } {
   const name = area ?? Object.keys(AREAS[city])[0]!;
-  const point = AREAS[city][name];
+  const point = Object.hasOwn(AREAS[city], name) ? AREAS[city][name] : undefined;
   if (!point) throw new DomainError("UNKNOWN_AREA", `Unknown area "${name}" in ${city}. Areas: ${Object.keys(AREAS[city]).join(", ")}.`);
   return { ...point, area: name };
 }

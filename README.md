@@ -2,7 +2,7 @@
 
 AI-powered food ordering for Twiggy, a food delivery app in 6 Indian cities. Any MCP-capable assistant can search, build a cart and order for a signed-in user, and the server enforces diet, allergy, budget and confirmation rules.
 
-**Status:** the commerce API, the MCP server, the Genie agent and the web app work and are tested. Genie has been run live and evaluated only with a small local model so far, not with Gemini. See [docs/CHECKLIST.md](docs/CHECKLIST.md).
+**Status:** the commerce API, the MCP server, the Genie agent and the web app work and are tested. Genie has been run live and evaluated only with a small local model so far, not with Gemini. See [docs/CHECKLIST.md](docs/CHECKLIST.md) and [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Run it
 

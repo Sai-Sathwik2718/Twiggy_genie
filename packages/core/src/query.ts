@@ -1,10 +1,11 @@
 import type { Diet } from "./safety/guardrails.ts";
+import { readStated } from "./safety/stated.ts";
 
 /** Words that carry no search meaning. Diet and spice words are handled separately. */
 const FILLER = new Set(
   ("a an the some any of for from to in on at with and or my me i we us our you it is are am be want wants need like get give order ordering " +
     "find show search please food foods dish dishes meal meals lunch dinner breakfast snack restaurant restaurants place places near nearby under below less than " +
-    "within above rs inr rupees good best nice tasty something anything that which arrives fast quick quickly light vegetarian veg vegan jain nonveg non only free no without").split(" "),
+    "within above rs inr rupees good best nice tasty something anything that which arrives fast quick quickly light vegetarian veg vegan jain nonveg non only free no without have has having eat allergic allergy").split(" "),
 );
 const SYNONYMS: Record<string, string> = { sweet: "dessert", mithai: "dessert", veggie: "vegetable", murgh: "chicken", jhinga: "prawn", anda: "egg", chawal: "rice" };
 
@@ -27,6 +28,7 @@ export function matches(tokens: string[], haystack: string): boolean {
 
 const SPICY = /\b(spicy|spiciest|teekha|tikha|masaledar)\b/;
 const MILD = /\b(not|less|non)[ -](too )?spicy\b|\bmild\b/;
+/** Anything else ruled out, such as "no kiwi". Known foods and lists of them are read by `readStated`. */
 const AVOID = /\b(?:no|without|avoid(?:ing)?)\s+([a-z]+(?:[ -]nuts?)?)|\b([a-z]+)[ -]free\b/g;
 const PRICE = /\b(?:under|below|less than|within|upto|up to|max)\s*(?:₹|rs\.?|inr)?\s*(\d{2,5})\b(?!\s*min)/;
 const TIME = /\b(?:in|within|under)\s+(\d{1,3})\s*min(?:ute)?s?\b/;
@@ -35,7 +37,8 @@ export interface ParsedQuery { tokens: string[]; diet?: Diet; minSpice?: number;
 
 /** Clients often put the whole request in `query`, so limits written there become real filters. */
 export function parseQuery(query: string): ParsedQuery {
-  let q = query.toLowerCase();
+  const stated = readStated(query);
+  let q = stated.rest;
   const out: ParsedQuery = { tokens: [], avoid: [] };
   const take = (re: RegExp, use: (m: RegExpExecArray) => void) => {
     const m = re.exec(q);
@@ -43,7 +46,7 @@ export function parseQuery(query: string): ParsedQuery {
     use(m);
     q = q.replace(m[0], " ");
   };
-  out.avoid = [...q.matchAll(AVOID)].map((m) => (m[1] ?? m[2])!);
+  out.avoid = [...stated.allergies, ...stated.avoid, ...[...q.matchAll(AVOID)].map((m) => (m[1] ?? m[2])!)];
   q = q.replace(AVOID, " ");
   take(TIME, (m) => (out.maxEta = Number(m[1])));
   take(PRICE, (m) => (out.maxPrice = Number(m[1])));

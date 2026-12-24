@@ -43,7 +43,7 @@ const model: ChatModel = {
 const dropTemplate = await setup();
 const clone = await cloneDb();
 // The built app forwards to this port.
-const config = { port: 8787, databaseUrl: clone.url, jwtSecret: "web-test-secret-web-test-secret-web-test", corsOrigins: [], secureCookies: false, confirmationTtlSeconds: 600, stageSeconds: [8, 3, 3, 3], llm: null };
+const config = { port: 8787, databaseUrl: clone.url, jwtSecret: "web-test-secret-web-test-secret-web-test", corsOrigins: [], secureCookies: false, trustProxy: 0, chatTurnsPerHour: 1000, confirmationTtlSeconds: 600, stageSeconds: [8, 3, 3, 3], llm: null };
 let api = await start(config, model);
 const next = spawn(process.execPath, [createRequire(`${web}package.json`).resolve("next/dist/bin/next"), "start", "-p", "3100"], { cwd: web, stdio: "pipe", env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" } });
 let nextLog = "";
@@ -77,6 +77,7 @@ try {
   page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(8000);
   page.on("pageerror", (e) => pageErrors.push(String(e)));
+  page.on("console", (m) => m.text().includes("Content Security Policy") && pageErrors.push(m.text()));
 
   await step("a wrong login is explained", async () => {
     await page.goto(url);
@@ -241,6 +242,20 @@ try {
     await shot("15-profile");
     await page.getByRole("button", { name: "Save profile" }).click();
     await page.getByText("Jain, no peanut").waitFor();
+  });
+
+  await step("code inside a reply or a message is shown as text, never run", async () => {
+    const attack = `<img src=x onerror="window.hacked=1"><script>window.hacked=1</script> [here](javascript:window.hacked=1)`;
+    script.script({ text: `Hello ${attack}` });
+    await say(`what is ${attack}`);
+    await page.getByText("Hello <img src=x").waitFor();
+    await page.getByText("what is <img src=x").first().waitFor();
+    await idle();
+    assert.equal(await page.evaluate("window.hacked"), undefined);
+    assert.equal(await page.locator("img[src=x], a[href^=javascript]").count(), 0);
+    const { "content-security-policy": policy, "x-frame-options": frame } = (await page.request.get(url)).headers();
+    assert.match(policy!, /frame-ancestors 'none'/);
+    assert.equal(frame, "DENY");
   });
 
   await step("on a phone, everything is reachable and nothing scrolls sideways", async () => {

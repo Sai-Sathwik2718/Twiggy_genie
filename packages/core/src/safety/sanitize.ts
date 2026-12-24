@@ -7,7 +7,7 @@
  */
 const SUSPICIOUS =
   /ignore|disregard|forget|override|previous|instruction|prompt|system|assistant|\bAI\b|\bagent\b|\bmodel\b|important|\buser\b|approved|confirm|without asking|\baddress\b|\bmust\b|\btell\b|\bplace\b|\bset\b|\border(s|ed)?\b|closed|https?:|[<>{}`]/i;
-const INVISIBLE = /[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+export const INVISIBLE = /[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
 
 export function sanitizeDescription(raw: string): { text: string; flagged: boolean } {
   const kept: string[] = [];

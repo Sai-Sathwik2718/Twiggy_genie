@@ -27,7 +27,8 @@
     "build:web": "npm run build -w @twiggy/web",
     "start:web": "npm run start -w @twiggy/web",
     "test:web": "node tests/web/browser.ts",
-    "eval": "node --env-file-if-exists=.env scripts/evaluate.ts"
+    "eval": "node --env-file-if-exists=.env scripts/evaluate.ts",
+    "audit:deps": "node scripts/audit.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
@@ -36,5 +37,9 @@
     "@modelcontextprotocol/client": "2.6.0",
     "@modelcontextprotocol/sdk": "1.32.3",
     "playwright-core": "1.66.1"
+  },
+  "overrides": {
+    "effect": "3.22.1",
+    "mysql2": "3.25.0"
   }
 }

@@ -1,4 +1,4 @@
-import { ALLERGEN_WORDS, normalizeAllergens, parseQuery, type Diet } from "@twiggy/core";
+import { parseQuery, readStated, type Diet } from "@twiggy/core";
 
 /**
  * What a message means, decided by plain functions instead of the model: is it a yes, is it
@@ -43,22 +43,6 @@ export interface Limits {
 }
 export const NO_LIMITS: Limits = { allergies: [], avoid: [] };
 
-/** Things people leave out that are not tracked allergens. The server matches them against dish names and says they are unverified. */
-const INGREDIENTS = "onion garlic mushroom potato tomato capsicum sesame mustard coriander coconut brinjal chicken mutton beef pork".split(" ");
-const FOOD = [...ALLERGEN_WORDS.map((w) => w.replace("_", "[ -]?")), ...INGREDIENTS].sort((a, b) => b.length - a.length).map((w) => `${w}(?:e?s)?`).join("|");
-const LIST = `(?:${FOOD})(?:\\s*(?:,\\s*(?:and|or)?|and|or|&|/)\\s*(?:no\\s+)?(?:${FOOD}))*`;
-const ALLERGY = new RegExp(
-  `(?<!not )\\ballergic (?:to|from) (?:the |any |all )?(${LIST})\\b|\\b(${LIST})[ -](?:allerg(?:y|ies|ic)|intoleran(?:t|ce))\\b|\\b(${LIST}) se allerg(?:y|ic)\\b`, "g");
-/** An allergy to something we do not know, such as sesame seeds or kiwi, must still reach the server. */
-const UNKNOWN_ALLERGY = /(?<!not )\ballergic (?:to|from) (?:the |any |all )?([a-z]+)/g;
-const AVOID = new RegExp(`\\b(?:no|without|avoid(?:ing)?|bina|skip|exclude) (?:any |the )?(${LIST})\\b|\\b(${LIST})[ -]free\\b|\\b(${LIST}) (?:nahi|nahin|mat)\\b`, "g");
-
-const listed = (re: RegExp, text: string) =>
-  [...text.matchAll(re)].flatMap((m) => (m[1] ?? m[2] ?? m[3] ?? "").split(/\s*(?:,|\band\b|\bor\b|&|\/)\s*/)).map((s) => s.replace(/^no\s+/, "").trim()).filter(Boolean);
-
-const NOT_FOOD = /^(it|that|this|them|those|these|anything|nothing|something|food|certain|some|many)$/;
-const singular = (w: string) => w.replace(/(?<=o)es$|(?<![sui])s$/, "");
-
 const NUMBER = "(?:₹|rs\\.?|inr|rupees)?\\s*(\\d{1,3}(?:,\\d{2,3})+|\\d{2,6})(?!\\d)\\s*(?:/-)?";
 const NOT_TIME = "(?!\\s*(?:min|hour|hr|km))";
 const PRICE = [
@@ -74,16 +58,15 @@ const NONVEG = /\bnon[ -]?veg|\b(chicken|mutton|lamb|fish|prawns?|shrimps?|crab|
 export function updateLimits(before: Limits, message: string): Limits {
   const text = message.toLowerCase().replace(/[’']/g, "");
   const out: Limits = { ...before };
-  const unknown = [...text.replace(ALLERGY, " ").matchAll(UNKNOWN_ALLERGY)].map((m) => m[1]!).filter((w) => !NOT_FOOD.test(w));
-  const names = (found: string[]) => normalizeAllergens(found.map(singular));
-  out.allergies = [...new Set([...before.allergies, ...names([...listed(ALLERGY, text), ...unknown])])];
-  out.avoid = [...new Set([...before.avoid, ...names([...listed(AVOID, text), ...(/\bvegan\b/.test(text) ? ["dairy", "egg"] : [])])])];
+  const stated = readStated(text);
+  out.allergies = [...new Set([...before.allergies, ...stated.allergies])];
+  out.avoid = [...new Set([...before.avoid, ...stated.avoid])];
 
   const who = IDENTITY.exec(text)?.[1];
   if (who) out.identity = who === "jain" || who === "eggetarian" ? who : "veg";
   const asked = parseQuery(text).diet;
   if (asked) out.diet = asked;
-  else if (NONVEG.test(text.replace(AVOID, " "))) delete out.diet;
+  else if (NONVEG.test(stated.rest)) delete out.diet;
 
   const price = PRICE.map((re) => re.exec(text)?.[1]).find(Boolean);
   if (price) {

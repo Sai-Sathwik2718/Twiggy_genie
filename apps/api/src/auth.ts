@@ -34,7 +34,8 @@ export class Tokens {
 
 const COOKIE = "twiggy_session";
 const bearer = (req: Request) => /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "")?.[1];
-const cookie = (req: Request) => new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`).exec(req.headers.cookie ?? "")?.[1];
+/** A browser says when another site caused the request. The cookie does not count then, on top of SameSite. */
+const cookie = (req: Request) => (req.headers["sec-fetch-site"] === "cross-site" ? undefined : new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`).exec(req.headers.cookie ?? "")?.[1]);
 
 /** `bearerOnly` is for /mcp: a browser cookie must never authorise a tool call made by another site. */
 export function requireAuth(tokens: Tokens, opts: { kinds?: TokenKind[]; bearerOnly?: boolean } = {}) {
@@ -55,16 +56,26 @@ export const setSession = (res: Response, token: string, secure: boolean) =>
   res.cookie(COOKIE, token, { httpOnly: true, sameSite: "lax", secure, maxAge: LIFETIME.session * 1000, path: "/" });
 export const clearSession = (res: Response) => res.clearCookie(COOKIE, { path: "/" });
 
-/** Fixed window, kept in memory. Counts per client address unless `keyOf` says otherwise. */
-export function rateLimit(max: number, windowSeconds: number, keyOf: (req: Request) => string = (req) => req.ip ?? "unknown") {
+export interface RateLimitOptions {
+  /** What is counted. The client's address unless given. */
+  by?: (req: Request, res: Response) => string;
+  cost?: (req: Request) => number;
+}
+const MAX_KEYS = 50_000;
+
+/** Fixed window, kept in memory. When the table is full the oldest tenth goes, so a flood of made-up keys cannot fill the memory. */
+export function rateLimit(max: number, windowSeconds: number, { by = (req) => req.ip ?? "unknown", cost = () => 1 }: RateLimitOptions = {}) {
   const hits = new Map<string, { n: number; reset: number }>();
   return (req: Request, res: Response, next: NextFunction) => {
     const now = Date.now();
-    if (hits.size > 10_000) for (const [k, v] of hits) if (v.reset < now) hits.delete(k);
-    const key = keyOf(req);
+    const key = by(req, res);
     let h = hits.get(key);
-    if (!h || h.reset < now) hits.set(key, (h = { n: 0, reset: now + windowSeconds * 1000 }));
-    if (++h.n > max) {
+    if (!h || h.reset < now) {
+      hits.delete(key); // so that a new window goes to the end of the table
+      if (hits.size >= MAX_KEYS) for (const old of [...hits.keys()].slice(0, MAX_KEYS / 10)) hits.delete(old);
+      hits.set(key, (h = { n: 0, reset: now + windowSeconds * 1000 }));
+    }
+    if ((h.n += cost(req)) > max) {
       res.setHeader("Retry-After", Math.ceil((h.reset - now) / 1000));
       throw new DomainError("RATE_LIMITED", "Too many requests. Try again shortly.", 429);
     }

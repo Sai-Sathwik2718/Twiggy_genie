@@ -18,7 +18,7 @@ export function useServer(overrides: Partial<Config> = {}, model?: ChatModel) {
     const clone = await cloneDb();
     drop = clone.drop;
     Object.assign(ctx, await start({
-      port: 0, databaseUrl: clone.url, jwtSecret: TEST_SECRET, corsOrigins: ["https://web.example"], secureCookies: false,
+      port: 0, databaseUrl: clone.url, jwtSecret: TEST_SECRET, corsOrigins: ["https://web.example"], secureCookies: false, trustProxy: 1, chatTurnsPerHour: 1000,
       confirmationTtlSeconds: 600, stageSeconds: [20, 40, 60, 80], llm: null, ...overrides,
     }, model));
   });

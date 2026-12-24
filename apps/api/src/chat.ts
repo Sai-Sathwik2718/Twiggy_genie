@@ -18,7 +18,7 @@ const chat = z.object({ message: z.string().trim().min(1).max(1000), conversatio
 /** Leaves out the model's log and the stored confirmation id. */
 const publicTurn = ({ log: _log, ...turn }: Turn) => turn;
 
-export function chatRoutes(shop: Commerce, tokens: Tokens, model: ChatModel | null): Router {
+export function chatRoutes(shop: Commerce, tokens: Tokens, model: ChatModel | null, turnsPerHour: number): Router {
   const { conversation: table } = shop.db;
   const router = Router();
   // Not for connected assistants: they bring their own model and use /mcp.
@@ -35,7 +35,9 @@ export function chatRoutes(shop: Commerce, tokens: Tokens, model: ChatModel | nu
     res.json({ id: row.id, awaiting_confirmation: (row.state as unknown as Conversation["state"]).pending !== null, turns: (row.messages as unknown as Turn[]).map(publicTurn) });
   });
 
-  router.post("/", rateLimit(120, 60), allowed, async (req, res) => {
+  const perUser = rateLimit(30, 60, { by: (_req, res) => authOf(res).user.id });
+  const everyone = rateLimit(turnsPerHour, 3600, { by: () => "everyone" });
+  router.post("/", rateLimit(120, 60), allowed, perUser, everyone, async (req, res) => {
     const { message, conversation_id } = chat.parse(req.body);
     const { user } = authOf(res);
     if (!model) throw new DomainError("GENIE_NOT_CONFIGURED", "Genie needs a language model. Set LLM_API_KEY in .env and restart.", 503);
