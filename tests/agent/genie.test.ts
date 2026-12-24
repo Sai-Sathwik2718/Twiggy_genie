@@ -378,6 +378,16 @@ describe("faults found by requests Genie had never seen", () => {
     expect((await p.cart()).items[0].name).toContain("Chocolate Brownie");
     expect(r.done.awaiting_confirmation).toBe(true);
   });
+  it("tells the model that an eggetarian eats egg, and that the dishes it found are already checked", async () => {
+    const p = await person({ city: "Delhi", diet: "eggetarian" });
+    const r = await p.says("brownie please", { calls: [["search_restaurants", { query: "brownie" }]] }, { text: "None of the brownies suit an eggetarian diet, as they all contain eggs." }, (q) => {
+      expect(JSON.stringify(q.messages[0])).toContain("eggetarian (eats egg, but no meat or fish)");
+      expect(q.messages.at(-1)!.content).toContain("they all fit the user's diet and allergies");
+      return add(JSON.parse(String(q.messages.findLast((m) => m.role === "tool")!.content)).restaurants[0].dishes[0].dish_id);
+    }, { text: "Here you go." });
+    expect(r.text).not.toContain("None of the brownies");
+    expect((await p.cart()).items[0]).toMatchObject({ quantity: 1 });
+  });
   it("does not search for words that are not food", async () => {
     const p = await person();
     const r = await p.says("my name is Ravi", { text: "Nice to meet you, Ravi! What would you like to eat?" });

@@ -29,7 +29,7 @@ export function systemPrompt(user: Profile, limits: Limits, cart: string, turn: 
   const avoid = [...new Set([...user.allergens, ...avoided(limits)])];
   return [
     RULES, "",
-    `User: ${user.name}, in ${user.city}. Profile diet: ${user.diet}. Avoid: ${avoid.join(", ") || "nothing"}. Budget per order: ${user.budget === null ? "not set" : `₹${user.budget}`}.`,
+    `User: ${user.name}, in ${user.city}. Profile diet: ${user.diet}${user.diet === "eggetarian" ? " (eats egg, but no meat or fish)" : ""}. Avoid: ${avoid.join(", ") || "nothing"}. Budget per order: ${user.budget === null ? "not set" : `₹${user.budget}`}.`,
     ...(limits.maxTotal ? [`For this order they said the total must stay within ₹${limits.maxTotal}.`] : []),
     ...(limits.maxPrice ? [`They said each dish must cost at most ₹${limits.maxPrice}.`] : []),
     `Cart now: ${cart}`,
