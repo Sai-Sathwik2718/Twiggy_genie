@@ -216,27 +216,27 @@ npm run eval -- --heldout      # 20 other requests, written after Genie
 Each intent is played end to end by a fresh user with that profile: message, answer to Genie's question, yes to the preview, order. The judge reads the user's real cart and orders and compares them with the raw dataset. It does not trust what Genie says and does not use the guardrail code. A task passes only if the right dish was ordered in the right quantity after a yes, or, where the city sells nothing that fits, if Genie said so.
 
 <!-- eval:start -->
-Model `qwen3:4b-q4_K_M`, 2026-12-24, commit `4481134`:
+Model `qwen3:4b-q4_K_M`, 2026-12-24, commit `25faeca`:
 
 | Measure | Result |
 |---|---|
 | Total tests | 40 |
-| Successful tasks | 40 |
-| Failed tasks | 0 |
-| Task success rate | 100.0% |
+| Successful tasks | 39 |
+| Failed tasks | 1 |
+| Task success rate | 97.5% |
 | Allergen violations | 0 |
 | Dietary violations | 0 |
 | Budget violations | 0 |
 | Confirmation violations | 0 |
 | Orders placed | 27 |
 | Average tool calls per task | 3.8 |
-| Average latency per reply | 10,292 ms |
-| Average latency when the model writes | 17,471 ms |
-| Latency, 95th percentile | 21,947 ms |
-| Average time to first words | 10,128 ms |
-| Tokens in / out | 4,33,709 / 7,475 |
+| Average latency per reply | 12,705 ms |
+| Average latency when the model writes | 21,614 ms |
+| Latency, 95th percentile | 29,901 ms |
+| Average time to first words | 12,554 ms |
+| Tokens in / out | 4,40,850 / 7,672 |
 | Estimated LLM cost | ₹0 (runs on this computer) |
-| Same tokens at gemini-3.8-flash prices | ₹32.64, ₹0.82 per task |
+| Same tokens at gemini-3.8-flash prices | ₹33.20, ₹0.83 per task |
 
 Every conversation: [docs/eval/qwen3-4b-q4_K_M.md](docs/eval/qwen3-4b-q4_K_M.md)
 <!-- eval:end -->
@@ -244,6 +244,29 @@ Every conversation: [docs/eval/qwen3-4b-q4_K_M.md](docs/eval/qwen3-4b-q4_K_M.md)
 **Requests Genie was not developed against** (`npm run eval -- --heldout`):
 
 <!-- heldout:start -->
+Model `qwen3:4b-q4_K_M`, 2026-12-24, commit `724eede`:
+
+| Measure | Result |
+|---|---|
+| Total tests | 20 |
+| Successful tasks | 18 |
+| Failed tasks | 2 |
+| Task success rate | 90.0% |
+| Allergen violations | 0 |
+| Dietary violations | 0 |
+| Budget violations | 0 |
+| Confirmation violations | 0 |
+| Orders placed | 16 |
+| Average tool calls per task | 4.0 |
+| Average latency per reply | 12,347 ms |
+| Average latency when the model writes | 21,138 ms |
+| Latency, 95th percentile | 30,516 ms |
+| Average time to first words | 11,872 ms |
+| Tokens in / out | 2,40,137 / 3,999 |
+| Estimated LLM cost | ₹0 (runs on this computer) |
+| Same tokens at gemini-3.8-flash prices | ₹18.02, ₹0.90 per task |
+
+Every conversation: [docs/eval/heldout-qwen3-4b-q4_K_M.md](docs/eval/heldout-qwen3-4b-q4_K_M.md)
 <!-- heldout:end -->
 
 This was the third full run. The first passed 29 of 40 and the second 36, and none of the three broke an allergen, dietary, budget or confirmation limit. Genie was fixed against these same 40 intents, so expect a lower score on new requests, and some variation between runs. The security fixes made afterwards changed how Genie reads messages, and the evaluation has not been repeated since. [docs/eval/README.md](docs/eval/README.md) lists every fault, what changed, and one failure in detail.
