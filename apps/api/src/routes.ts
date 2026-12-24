@@ -1,6 +1,6 @@
 import type { ChatModel } from "@twiggy/agent";
 import { AREAS, createEvalUser, logIn, normalizeDiet, publicUser, revokeTokens, signUp, TRACKED_ALLERGENS, updateProfile, type Commerce } from "@twiggy/core";
-import { DIETS } from "@twiggy/shared";
+import { CUISINES, DIETS } from "@twiggy/shared";
 import { Router } from "express";
 import { z } from "zod";
 import { authOf, clearSession, rateLimit, requireAuth, setSession, type Tokens } from "./auth.ts";
@@ -40,7 +40,7 @@ export function apiRoutes(shop: Commerce, tokens: Tokens, config: Config, model:
     res.json({ ok: true });
   });
   api.get("/meta", (_req, res) => {
-    res.json({ diets: DIETS, allergens: TRACKED_ALLERGENS, cities: Object.fromEntries(Object.entries(AREAS).map(([city, areas]) => [city, Object.keys(areas)])) });
+    res.json({ diets: DIETS, cuisines: CUISINES, allergens: TRACKED_ALLERGENS, cities: Object.fromEntries(Object.entries(AREAS).map(([city, areas]) => [city, Object.keys(areas)])) });
   });
 
   // Accounts
@@ -54,7 +54,9 @@ export function apiRoutes(shop: Commerce, tokens: Tokens, config: Config, model:
     setSession(res, await tokens.issue(user, "session"), config.secureCookies);
     res.status(201).json({ user: publicUser(user) });
   });
-  api.post("/auth/login", rateLimit(20, 600), async (req, res) => {
+  // Also per account: a client can fake its address, but not the account it is guessing at.
+  const perAccount = rateLimit(20, 600, (req) => String(req.body?.email).trim().toLowerCase().slice(0, 200));
+  api.post("/auth/login", rateLimit(20, 600), perAccount, async (req, res) => {
     const { email, password } = z.object({ email: z.string().max(200), password: z.string().max(200) }).parse(req.body);
     const user = await logIn(db, email, password);
     setSession(res, await tokens.issue(user, "session"), config.secureCookies);

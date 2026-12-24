@@ -2,7 +2,7 @@
 
 AI-powered food ordering for Twiggy, a food delivery app in 6 Indian cities. Any MCP-capable assistant can search, build a cart and order for a signed-in user, and the server enforces diet, allergy, budget and confirmation rules.
 
-**Status:** the commerce API, the MCP server and the Genie agent (`POST /api/chat`) work and are tested. The web app and the LLM evaluation are not built yet. See [docs/CHECKLIST.md](docs/CHECKLIST.md).
+**Status:** the commerce API, the MCP server, the Genie agent and the web app work and are tested. Genie has only been run live with a small local model so far, not with Gemini. The LLM evaluation is not built yet. See [docs/CHECKLIST.md](docs/CHECKLIST.md).
 
 ## Run it
 
@@ -14,6 +14,9 @@ cp .env.example .env      # then set JWT_SECRET: openssl rand -base64 48
 npm run setup             # starts Postgres, applies migrations, loads 120 restaurants and 3,000 dishes
 npm run start:api         # http://127.0.0.1:8787, MCP at /mcp
 npm run check             # typecheck, dataset validation and all tests
+
+# in a second terminal
+npm run dev:web           # http://localhost:3000
 ```
 
 To use a hosted Postgres, set `DATABASE_URL` and run `npm run db:migrate && npm run db:seed`.
@@ -67,7 +70,7 @@ curl -N -X POST http://127.0.0.1:8787/api/chat -H "Authorization: Bearer $TOKEN"
   -H "Content-Type: application/json" -d '{"message":"order something spicy under 300"}'
 ```
 
-The reply is a Server-Sent Events stream: `text`, `tool_start`, `tool_end`, `cart`, `preview`, `order`, then `done` with a `conversation_id` to send with the next message.
+The reply is a Server-Sent Events stream: `text`, `tool_start`, `tool_end`, `cart`, `cards`, `preview`, `order`, then `done` with a `conversation_id` to send with the next message.
 
 Genie reaches Twiggy only through `/mcp`, with a 10-minute token for the signed-in user. The model chooses dishes and words. Code decides the rest:
 
@@ -75,6 +78,23 @@ Genie reaches Twiggy only through `/mcp`, with a 10-minute token for the signed-
 - **Asking or acting.** Genie asks one question when a message names no food and no limit ("something nice"), or points at something that does not exist yet ("make it two" with an empty cart). It never asks this way twice in a row.
 - **Limits said in chat.** Allergies, diet and price caps are read from the message by code and added to every tool call. Allergies last for the whole conversation.
 - **Prices and previews.** Previews and order messages are written by code from server data. A line of the model's text with a price that no tool returned is not shown.
+
+## The web app
+
+Chats on the left, the conversation with its tool calls in the middle, and the live cart and orders on the right. On a phone, the two sides open as drawers.
+
+- **One address.** Next.js forwards `/api` and `/mcp` to the API, so the session cookie is first-party and no CORS is needed. The API's address is read from `API_URL` when the app is built.
+- **Live.** Genie's reply arrives as a stream. Cart and order changes come over `/api/events`, whoever made them: the page, Genie or another assistant.
+- **Confirming.** The buttons under a preview only send "yes" or "no" as chat messages. The confirmation stays on the server. Checkout without Genie uses the same preview and order routes.
+- **Dish cards** come from tool results, matched to the dishes the reply names. The model cannot write one.
+- **Without a language model**, the page says so. Browsing, cart, checkout and tracking still work.
+
+```bash
+npm run build:web && npm run start:web   # production build on port 3000
+npm run build:web && npm run test:web    # clicks through it in Chrome or Edge; needs port 8787 free
+```
+
+The browser test uses the real API, database and MCP server. Only the language model is scripted.
 
 ## Rules the server enforces
 
@@ -89,6 +109,7 @@ Genie reaches Twiggy only through `/mcp`, with a 10-minute token for the signed-
 ## Layout
 
 ```
+apps/web             Next.js web app
 apps/api             Express: auth, REST routes, and the process that also serves /mcp
 packages/agent       Genie: reading the message, the turn loop, checks on the model, the model client
 packages/mcp-server  MCP tools and schemas

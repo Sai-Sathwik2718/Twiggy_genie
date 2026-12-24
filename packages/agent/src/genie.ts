@@ -1,14 +1,24 @@
+import type { OrderPreview } from "@twiggy/core";
 import { asCorrection, asResults, findProblems, inventedPrices, keepTrusted, knownNumbers, withoutDrafts, type Look, type Problem } from "./check.ts";
+import { cardsFor, dishesIn, type DishCard } from "./cards.ts";
 import { ModelError, type ChatModel, type Message, type ToolCall, type Usage } from "./model.ts";
 import { systemPrompt, type Profile } from "./prompt.ts";
-import { GAVE_UP, MODEL_DOWN, NO_ALTERNATIVE, sayNotOrdered, sayPlaced, sayPreview, saySecondQuestion, shortenPreview, withoutPreviewCopy } from "./say.ts";
+import { GAVE_UP, MODEL_DOWN, NO_ALTERNATIVE, previewNotes, sayNotOrdered, sayPlaced, sayPreview, saySecondQuestion, shortenPreview, withoutPreviewCopy } from "./say.ts";
 import { resultForModel, summarize, toolsForModel, type ToolResult, type Twiggy } from "./twiggy.ts";
 import {
   agreesToReplaceCart, asksToCancel, avoided, clarifyingQuestion, dropUnasked, NO_LIMITS, readConsent, readWishes, strictest, updateLimits, wantsAction, wantsSwap, wantsToBrowse, type Limits,
 } from "./understand.ts";
 
 export interface TraceEntry { id: string; tool: string; input: Record<string, unknown>; ok: boolean; summary: string; code?: string; ms: number }
-export interface Turn { user: string; reply: string; trace: TraceEntry[]; /** What the model said and saw. Never sent to the browser. */ log: Message[] }
+/** A preview as the browser gets it: without the confirmation id. */
+export type ShownPreview = Pick<OrderPreview, "cart" | "delivery_address" | "requires_second_confirmation" | "expires_at"> & { notes: string[] };
+export interface Turn {
+  user: string; reply: string; trace: TraceEntry[];
+  /** Dishes the reply recommends. */ cards?: DishCard[];
+  /** What the reply asked the user to confirm, without the confirmation id. */ preview?: ShownPreview;
+  order_id?: string;
+  /** What the model said and saw. Never sent to the browser. */ log: Message[];
+}
 export interface State {
   /** The confirmation behind the question Genie asked last. Any reply but a plain yes discards it. */
   pending: { confirmationId: string } | null;
@@ -26,7 +36,8 @@ export type GenieEvent =
   | { type: "tool_start"; data: { id: string; tool: string; input: Record<string, unknown> } }
   | { type: "tool_end"; data: TraceEntry }
   | { type: "cart"; data: unknown }
-  | { type: "preview"; data: unknown }
+  | { type: "cards"; data: DishCard[] }
+  | { type: "preview"; data: ShownPreview }
   | { type: "order"; data: unknown };
 export interface TurnStats { llm_calls: number; tool_calls: number; ms: number; usage: Usage }
 export interface TurnInput {
@@ -45,13 +56,18 @@ export async function runTurn(input: TurnInput): Promise<{ conversation: Convers
   const turn = new TurnRun(input);
   const reply = await turn.run();
   const { state } = turn;
-  const done: Turn = { user: input.message, reply, trace: turn.trace, log: withoutDrafts(turn.log) };
+  if (turn.cards.length) input.emit({ type: "cards", data: turn.cards });
+  const done: Turn = { user: input.message, reply, trace: turn.trace, ...(turn.cards.length && { cards: turn.cards }), ...(turn.shownPreview !== undefined && { preview: turn.shownPreview }), ...(turn.orderId && { order_id: turn.orderId }), log: withoutDrafts(turn.log) };
   return { conversation: { state, turns: [...input.conversation.turns, done].slice(-40) }, stats: turn.stats() };
 }
 
 class TurnRun {
   readonly trace: TraceEntry[] = [];
   readonly log: Message[] = [];
+  cards: DishCard[] = [];
+  shownPreview: ShownPreview | undefined;
+  orderId: string | undefined;
+  private readonly dishes: DishCard[] = [];
   readonly state: State;
   private readonly t: TurnInput;
   private readonly started = Date.now();
@@ -98,6 +114,8 @@ class TurnRun {
       console.error(`genie: ${tool} failed:`, err);
       result = { ok: false, error: { code: "UNREACHABLE", message: "Twiggy did not answer. Check the cart before trying again." } };
     }
+    this.dishes.push(...dishesIn(tool, result));
+    if (tool === "track_order" && result.ok) this.orderId = result.data.order_id;
     this.record({ id, tool, input: shown, ok: result.ok, summary: summarize(tool, result), ...(!result.ok && { code: result.error.code }), ms: Date.now() - at });
     return result;
   }
@@ -148,6 +166,7 @@ class TurnRun {
     if (r.ok) {
       const { allergies, identity } = this.state.limits;
       this.state.limits = { allergies, identity, avoid: [] };
+      this.orderId = r.data.order_id;
       this.t.emit({ type: "order", data: r.data });
       return this.say(sayPlaced(r.data));
     }
@@ -156,8 +175,10 @@ class TurnRun {
       return this.say(saySecondQuestion(r.error));
     }
     if (r.error.code === "CART_CHANGED" || r.error.code === "CONFIRMATION_EXPIRED") {
-      this.say(r.error.code === "CART_CHANGED" ? "Something in your cart changed after I showed it to you, so I haven't ordered it. Here it is again." : "That preview has expired, so I haven't ordered it. Here it is again.");
-      return void (await this.preview());
+      this.say(r.error.code === "CART_CHANGED" ? "Something in your cart changed after I showed it to you, so I haven't ordered it." : "That preview is no longer valid, so I haven't ordered it.");
+      const again = await this.preview();
+      if (!again.ok) this.sayBlock(again.error.code === "CART_EMPTY" ? "Your cart is empty now." : `I can't check this cart out: ${again.error.message}`);
+      return;
     }
     this.say(`I couldn't place the order: ${r.error.message}`);
   }
@@ -169,10 +190,13 @@ class TurnRun {
     const diet = strictest(limits.identity, limits.diet);
     const r = await this.call("preview_order", { ...(avoid.length && { avoid_allergens: avoid }), ...(diet && { diet }), ...(limits.maxTotal && { max_total: limits.maxTotal }) }, id);
     if (!r.ok) return r;
-    const { confirmation_id, ...shown } = r.data;
+    const { confirmation_id, cart, delivery_address, requires_second_confirmation, expires_at } = r.data;
     this.state.pending = { confirmationId: confirmation_id };
+    const notes = previewNotes(r.data, strictest(this.t.user.diet, diet)!, [...new Set([...this.t.user.allergens, ...avoid])]);
+    const shown = { cart, delivery_address, requires_second_confirmation, expires_at, notes };
+    this.shownPreview = shown;
     this.t.emit({ type: "preview", data: shown });
-    this.sayBlock(sayPreview(r.data, strictest(this.t.user.diet, diet)!, [...new Set([...this.t.user.allergens, ...avoid])]));
+    this.sayBlock(sayPreview(r.data, notes));
     return r;
   }
 
@@ -258,6 +282,7 @@ class TurnRun {
       if (unsaid && continues) this.say(unsaid);
       else if (unsaid) this.sayBlock(unsaid);
       if (!this.said.trim()) this.say(GAVE_UP);
+      this.cards = cardsFor(this.said, this.dishes);
       const readAnOrder = this.trace.some((x) => x.ok && (x.tool === "track_order" || x.tool === "cancel_order"));
       if (CLAIMS_ORDERED.test(whole) && !readAnOrder) this.sayBlock("To be clear, nothing has been ordered yet.");
       return;
@@ -343,7 +368,10 @@ class TurnRun {
       const askedLast = asksToCancel(this.t.conversation.turns.at(-1)?.reply ?? "") && readConsent(message) === "plain_yes";
       if (!asksToCancel(message) && !askedLast) return refuse("NOT_REQUESTED", "The user did not ask to cancel an order. Ask them first.", args);
       const r = await this.call(name, args, call.id);
-      if (r.ok) this.t.emit({ type: "order", data: r.data });
+      if (r.ok) {
+        this.orderId = r.data.order_id;
+        this.t.emit({ type: "order", data: r.data });
+      }
       return r;
     }
     const r = await this.call(name, args, call.id);

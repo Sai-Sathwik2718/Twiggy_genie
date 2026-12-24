@@ -11,7 +11,7 @@ A phase is ticked only after its checks have run and passed.
 - [x] 7. MCP server
 - [x] 8. Confirmation and order lifecycle
 - [x] 9. Genie agent (live-tested only with a small local model, qwen3 4B; not yet with Gemini)
-- [ ] 10. Web app and streaming
+- [x] 10. Web app and streaming (browser-tested with a scripted model; not yet with Gemini)
 - [ ] 11. Evaluation script
 - [ ] 12. Security testing
 - [ ] 13. Documentation and deployment
@@ -23,4 +23,5 @@ Found along the way:
 - Intent 6 names a restaurant that does not exist.
 - A small live model showed problems that scripted tests had not. Each is now handled in code and tested: it listed options instead of ordering, invented restaurants and prices, gave up after one empty search, added filters nobody asked for, and emptied the cart during a swap it could not finish.
 - A test caught `confirmation_id` reaching the model's history after `preview_order`. It could not have ordered with it, but it is now removed.
+- Next.js passes on a client's own `X-Forwarded-For`, so changing it avoided the login limit. Logins are now also limited per account.
 - One full test run failed with "Vitest failed to find the runner" before any test started. It has not happened again and the cause is unknown.

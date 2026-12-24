@@ -153,4 +153,12 @@ describe("safe failures", () => {
     for (let i = 0; i < 25 && last !== 429; i++) last = (await call("POST", "/api/auth/login", { body: { email: "x@example.com", password: "nope nope" }, headers: { "X-Forwarded-For": "203.0.113.9" } })).status;
     expect(last).toBe(429);
   });
+  it("limits guesses at one account from changing addresses", async () => {
+    const guess = (i: number, email: string) => call("POST", "/api/auth/login", { body: { email, password: "nope nope" }, headers: { "X-Forwarded-For": `198.51.100.${i}` } });
+    const codes = [];
+    for (let i = 0; i < 21; i++) codes.push((await guess(i, i % 2 ? "target@example.com" : " Target@Example.com")).status);
+    expect(codes.slice(0, 20)).toEqual(Array(20).fill(401));
+    expect(codes[20]).toBe(429);
+    expect((await guess(30, "someone-else@example.com")).status).toBe(401);
+  });
 });

@@ -55,13 +55,13 @@ export const setSession = (res: Response, token: string, secure: boolean) =>
   res.cookie(COOKIE, token, { httpOnly: true, sameSite: "lax", secure, maxAge: LIFETIME.session * 1000, path: "/" });
 export const clearSession = (res: Response) => res.clearCookie(COOKIE, { path: "/" });
 
-/** Fixed window per client address, kept in memory. */
-export function rateLimit(max: number, windowSeconds: number) {
+/** Fixed window, kept in memory. Counts per client address unless `keyOf` says otherwise. */
+export function rateLimit(max: number, windowSeconds: number, keyOf: (req: Request) => string = (req) => req.ip ?? "unknown") {
   const hits = new Map<string, { n: number; reset: number }>();
   return (req: Request, res: Response, next: NextFunction) => {
     const now = Date.now();
     if (hits.size > 10_000) for (const [k, v] of hits) if (v.reset < now) hits.delete(k);
-    const key = req.ip ?? "unknown";
+    const key = keyOf(req);
     let h = hits.get(key);
     if (!h || h.reset < now) hits.set(key, (h = { n: 0, reset: now + windowSeconds * 1000 }));
     if (++h.n > max) {

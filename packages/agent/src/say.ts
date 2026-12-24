@@ -19,22 +19,29 @@ export const shortenPreview = (reply: string) => {
 
 export const ORDER_QUESTION = "**Would you like me to place this order?**";
 
-export function sayPreview(p: any, diet: Diet, avoiding: string[]): string {
-  const { cart } = p;
+/** What was checked, what could not be, and whether a second yes will be needed. */
+export function previewNotes(p: any, diet: Diet, avoiding: string[]): string[] {
   const unknown = untrackedAllergens(avoiding);
   const known = avoiding.filter((a) => !unknown.includes(a));
   const checks = [...(diet === "nonveg" ? [] : [`every dish fits a ${DIET[diet]} diet`]), ...(known.length ? [`none is labelled with ${list(known.map(nice))}`] : [])];
   // The server only knows the profile's allergens; this also covers ones stated in the chat.
-  const warnings = [...cart.warnings.filter((w: string) => !w.startsWith("Twiggy has no data on")), ...(unknown.length ? [`Twiggy has no data on ${list(unknown.map(nice))}, so I can't verify that. Please check with the restaurant.`] : [])];
+  const warnings = [...p.cart.warnings.filter((w: string) => !w.startsWith("Twiggy has no data on")), ...(unknown.length ? [`Twiggy has no data on ${list(unknown.map(nice))}, so I can't verify that. Please check with the restaurant.`] : [])];
+  return [
+    ...(checks.length ? [`Checked: ${checks.join(", and ")}.`] : []),
+    ...warnings.map((w: string) => `⚠️ ${w.replace("the user's", "your")}`),
+    ...(p.requires_second_confirmation ? [`Because ${list(p.second_confirmation_reasons).replaceAll("the user's", "your")}, I'll ask you once more after your first yes.`] : []),
+  ];
+}
+
+export function sayPreview(p: any, notes: string[]): string {
+  const { cart } = p;
   return [
     `**${PREVIEW_TITLE} ${cart.restaurant.name}**`,
     ...cart.items.map((i: any) => `- ${i.quantity} × ${i.name}: ${rupees(i.unit_price)} each, ${rupees(i.line_total)}`),
     "",
     `Subtotal ${rupees(cart.subtotal)} · Delivery ${cart.delivery_fee ? rupees(cart.delivery_fee) : "free"} · **Total ${rupees(cart.total)}**`,
     `Arrives in about ${cart.eta_minutes} minutes at ${p.delivery_address}.`,
-    ...(checks.length ? [`Checked: ${checks.join(", and ")}.`] : []),
-    ...warnings.map((w) => `⚠️ ${w}`),
-    ...(p.requires_second_confirmation ? [`Because ${list(p.second_confirmation_reasons).replaceAll("the user's", "your")}, I'll ask you once more after your first yes.`] : []),
+    ...notes,
     "",
     ORDER_QUESTION,
   ].join("\n");

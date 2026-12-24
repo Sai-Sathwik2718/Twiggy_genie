@@ -16,7 +16,7 @@ export function openStream(res: Response) {
 
 const chat = z.object({ message: z.string().trim().min(1).max(1000), conversation_id: z.uuid().optional() });
 /** Leaves out the model's log and the stored confirmation id. */
-const publicTurn = ({ user, reply, trace }: Turn) => ({ user, reply, trace });
+const publicTurn = ({ log: _log, ...turn }: Turn) => turn;
 
 export function chatRoutes(shop: Commerce, tokens: Tokens, model: ChatModel | null): Router {
   const { conversation: table } = shop.db;
@@ -26,8 +26,13 @@ export function chatRoutes(shop: Commerce, tokens: Tokens, model: ChatModel | nu
   const busy = new Set<string>();
 
   router.get("/", allowed, async (_req, res) => {
-    const row = await table.findFirst({ where: { userId: authOf(res).user.id }, orderBy: { updatedAt: "desc" } });
-    res.json({ conversation: row && { id: row.id, turns: (row.messages as unknown as Turn[]).map(publicTurn) } });
+    const rows = await table.findMany({ where: { userId: authOf(res).user.id }, orderBy: { updatedAt: "desc" }, take: 30 });
+    res.json({ enabled: model !== null, conversations: rows.map((r) => ({ id: r.id, title: (r.messages as unknown as Turn[])[0]?.user.slice(0, 80) ?? "", updated_at: r.updatedAt.toISOString() })) });
+  });
+  router.get("/:id", allowed, async (req, res) => {
+    const row = await table.findFirst({ where: { id: String(req.params.id), userId: authOf(res).user.id } });
+    if (!row) throw new DomainError("CONVERSATION_NOT_FOUND", "No such conversation.", 404);
+    res.json({ id: row.id, awaiting_confirmation: (row.state as unknown as Conversation["state"]).pending !== null, turns: (row.messages as unknown as Turn[]).map(publicTurn) });
   });
 
   router.post("/", rateLimit(120, 60), allowed, async (req, res) => {

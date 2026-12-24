@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import { openDb, type Db } from "@twiggy/core";
 
 export const ADMIN_URL = process.env.TEST_DATABASE_URL ?? "postgresql://twiggy:twiggy@127.0.0.1:5433/postgres";
-export const TEMPLATE = "twiggy_test_template";
+/** The browser test uses its own, so that it can run next to the other tests. */
+export const TEMPLATE = process.env.TEST_TEMPLATE ?? "twiggy_test_template";
 
 export function databaseUrl(name: string) {
   const url = new URL(ADMIN_URL);

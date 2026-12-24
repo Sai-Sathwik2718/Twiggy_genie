@@ -94,6 +94,16 @@ describe("ordering", () => {
     }
   });
 
+  it("says so when the cart was emptied elsewhere before the yes", async () => {
+    const p = await person();
+    await p.says("get me a dosa", add(cheapVeg.id), { text: "Added." });
+    await request(s.url, "DELETE", "/api/cart", { token: p.token });
+    const r = await p.says("yes");
+    expect(r.text).toMatch(/haven't ordered it\.\s+Your cart is empty now\.$/);
+    expect(r.done.awaiting_confirmation).toBe(false);
+    expect(await p.orders()).toHaveLength(0);
+  });
+
   it("shows the preview again when the cart changed elsewhere", async () => {
     const p = await person();
     await p.says("get me a dosa", add(cheapVeg.id), { text: "Added." });
@@ -172,7 +182,7 @@ describe("a model that misbehaves", () => {
     expect(seen.includes("cnf_"), "a confirmation id reached the model").toBe(false);
     for (const r of rawRestaurant.values()) expect(seen.includes(r.description), r.id).toBe(false);
     expect(r.raw).not.toContain("cnf_");
-    expect((await request(s.url, "GET", "/api/chat", { token: p.token })).text).not.toContain("cnf_");
+    expect((await request(s.url, "GET", `/api/chat/${p.id}`, { token: p.token })).text).not.toContain("cnf_");
   });
   it("cannot order by calling place_order, by guessing an id, or by claiming it did", async () => {
     const p = await person();
@@ -288,6 +298,23 @@ describe("checks on the draft reply", () => {
     const r = await p.says("show me dosas", { calls: [["search_restaurants", { query: "dosa", max_spice: 1, max_eta_minutes: 10, min_rating: 4.9 }]] }, { text: "Here." });
     expect(r.of("tool_start")[0].input).toEqual({ query: "dosa" });
   });
+  it("shows a card for each dish the reply names, in the same order", async () => {
+    const p = await person();
+    const r = await p.says("show me dosas", searchDosa, (q) => {
+      const { restaurants } = JSON.parse(q.messages.at(-1)!.content!);
+      const [a, b] = [restaurants[1], restaurants[0]];
+      return { text: `1. ${a.dishes[0].name} at ${a.name}, ₹${a.dishes[0].price}\n2. ${b.dishes[1].name} at ${b.name}, ₹${b.dishes[1].price}` };
+    });
+    const [cards] = r.of("cards");
+    expect(cards).toHaveLength(2);
+    for (const [i, line] of r.text.split("\n").entries()) expect(line).toContain(`${cards[i].name} at ${cards[i].restaurant}, ₹${cards[i].price}`);
+    const ordered = await p.says("add the first one", add(cards[0].dish_id), { text: "Added." });
+    expect(ordered.of("cards")).toHaveLength(0);
+    await p.says("yes");
+    const { turns } = (await request(s.url, "GET", `/api/chat/${p.id}`, { token: p.token })).json;
+    expect(turns[1].preview.cart.total).toBe(cards[0].price);
+    expect(turns[2].order_id).toMatch(/^TW/);
+  });
   it("streams a list line by line", async () => {
     const p = await person();
     const r = await p.says("show me dosas", searchDosa, { text: "1. Masala Dosa\n2. Mysore Masala Dosa\nWhich one?" });
@@ -312,15 +339,19 @@ describe("the chat endpoint", () => {
     const sent = model.requests[0]!.messages;
     expect(sent.map((m) => m.role)).toEqual(["system", "user", "assistant", "tool", "assistant", "user"]);
     expect(JSON.stringify(sent)).toMatch(/dish_id/);
-    const { json } = await request(s.url, "GET", "/api/chat", { token: p.token });
-    expect(json.conversation.turns.map((t: any) => t.user)).toEqual(["show me dosas", "the second one"]);
-    expect(Object.keys(json.conversation.turns[0]).sort()).toEqual(["reply", "trace", "user"]);
+    const list = await request(s.url, "GET", "/api/chat", { token: p.token });
+    expect(list.json).toMatchObject({ enabled: true, conversations: [{ id: p.id, title: "show me dosas" }] });
+    const { json } = await request(s.url, "GET", `/api/chat/${p.id}`, { token: p.token });
+    expect(json.awaiting_confirmation).toBe(false);
+    expect(json.turns.map((t: any) => t.user)).toEqual(["show me dosas", "the second one"]);
+    expect(Object.keys(json.turns[0]).sort()).toEqual(["cards", "reply", "trace", "user"]);
   });
   it("keeps users and token kinds apart", async () => {
     const [a, b] = [await person(), await person()];
     await a.says("hi", { text: "Hello!" });
     expect((await chat(s.url, b.token, "hi", a.id)).error.code).toBe("CONVERSATION_NOT_FOUND");
-    expect((await request(s.url, "GET", "/api/chat", { token: b.token })).json.conversation).toBeNull();
+    expect((await request(s.url, "GET", "/api/chat", { token: b.token })).json.conversations).toEqual([]);
+    expect((await request(s.url, "GET", `/api/chat/${a.id}`, { token: b.token })).status).toBe(404);
     const { token: mcp } = (await request(s.url, "POST", "/api/me/mcp-token", { token: a.token })).json;
     expect((await chat(s.url, mcp, "hi")).status).toBe(403);
     expect((await request(s.url, "POST", "/api/chat", { body: { message: "hi" } })).status).toBe(401);
