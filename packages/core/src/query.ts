@@ -5,7 +5,8 @@ import { readStated } from "./safety/stated.ts";
 const FILLER = new Set(
   ("a an the some any of for from to in on at with and or my me i we us our you it is are am be want wants need like get give order ordering " +
     "find show search please food foods dish dishes meal meals lunch dinner breakfast snack restaurant restaurants place places near nearby under below less than " +
-    "within above rs inr rupees good best nice tasty something anything that which arrives fast quick quickly light vegetarian veg vegan jain nonveg non only free no without have has having eat allergic allergy").split(" "),
+    "within above rs inr rupees good best nice tasty something anything that which arrives fast quick quickly light vegetarian veg vegan jain nonveg non only free no without have has having eat allergic allergy " +
+    "one two three four five six seven eight nine ten dozen couple plate portion serving piece").split(" "),
 );
 const SYNONYMS: Record<string, string> = { sweet: "dessert", mithai: "dessert", veggie: "vegetable", murgh: "chicken", jhinga: "prawn", anda: "egg", chawal: "rice" };
 

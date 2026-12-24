@@ -1,3 +1,4 @@
+import { LABELLED_ALLERGENS } from "@twiggy/shared";
 import type { Message } from "./model.ts";
 import type { TraceEntry } from "./genie.ts";
 
@@ -50,7 +51,16 @@ export const plansToAdd = (text: string) => /\b(?:i'll|i will|let me|i'm going t
 
 export type Look = { found: boolean; askWhich: boolean };
 export interface Draft { text: string; trace: TraceEntry[]; looks: Look[]; cartChanged: boolean; wantsAction: boolean; /** Dishes were added for a swap, but the old one is still there. */ halfSwap: boolean; known: Set<number>; seen: readonly SeenDish[] }
-export type Problem = "invented" | "half_swap" | "gave_up" | "no_action" | "promise" | "false_claim";
+export type Problem = "invented" | "half_swap" | "gave_up" | "no_action" | "promise" | "false_claim" | "no_look";
+
+const ALLERGEN = `(?:${LABELLED_ALLERGENS.map((a) => a.replace("_", "[ -]?")).join("|")})s?\\b`;
+const FREE_OF = new RegExp(`\\b(?:no|without|(?:do(?:es)?n't|do(?:es)? not) (?:contain|have|include))(?: any)? ${ALLERGEN}|\\b${ALLERGEN}[ -]free`, "gi");
+const BECAUSE = new RegExp(`\\b(?:contains?|has|have|is|are) (?:\\w+ )?${ALLERGEN}`, "i");
+/** The reply admits that the user can't have what they asked for, or says why. "It has no soy" is not a refusal. */
+export function saysNo(text: string): boolean {
+  const rest = text.replaceAll("’", "'").replace(FREE_OF, " ");
+  return BECAUSE.test(rest) || /\b(can(no|')?t|not|no|none|nothing|unfortunately|sorry|unavailable)\b|n't\b/i.test(rest);
+}
 
 const PROMISE = /\b(let me|i'?ll|i will|i'?m going to|i am going to)\b(?! know)/i;
 /** Refusals that need the user's decision, so stopping to ask is right. */
@@ -87,6 +97,7 @@ export const CORRECTIONS: Record<Problem, string> = {
   half_swap: "You added the replacement, but the old dish is still in the cart. Set the old one to quantity 0 now.",
   gave_up: "That search found nothing, so Twiggy searched again without the dish name. The results are in the next message. Tell the user in your own words why they can't have what they asked for, and suggest one or two dishes from those results, or search for something closer first. Add nothing to the cart.",
   no_action: "The user asked you to do this, not to list options. If a result is what they asked for, add the best one to the cart now, or make the change they asked for. If none is, say so in one sentence.",
+  no_look: "The user named food and you answered without looking. Twiggy searched for it, and the results are in the next message. If they want one, add the best match to the cart now.",
   promise: "You said what you would do but did not do it. Do it now with a tool, or tell the user plainly that you can't.",
 };
 const MARK = "[Automatic check, not written by the user]";

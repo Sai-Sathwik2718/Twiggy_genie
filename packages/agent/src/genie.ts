@@ -1,5 +1,5 @@
 import type { OrderPreview } from "@twiggy/core";
-import { asCorrection, asResults, claimsAdded, findProblems, inventedPrices, keepTrusted, plansToAdd, knownNumbers, misquoted, withoutDrafts, type Look, type Problem } from "./check.ts";
+import { asCorrection, asResults, claimsAdded, findProblems, inventedPrices, keepTrusted, plansToAdd, knownNumbers, misquoted, saysNo, withoutDrafts, type Look, type Problem } from "./check.ts";
 import { cardsFor, dishesIn, type DishCard } from "./cards.ts";
 import { ModelError, type ChatModel, type Message, type ToolCall, type Usage } from "./model.ts";
 import { systemPrompt, type Profile } from "./prompt.ts";
@@ -85,6 +85,8 @@ class TurnRun {
   private removed = false;
   private cartRestaurant: string | undefined;
   private cartDishes = 0;
+  /** What to tell the user when their own wish was not found, unless the reply says it. */
+  private missing = "";
 
   constructor(input: TurnInput) {
     this.t = input;
@@ -223,7 +225,7 @@ class TurnRun {
     for (let round = 0; round < MAX_ROUNDS; round++) {
       signal?.throwIfAborted();
       // These replies may still be corrected or followed by the preview, so they are shown only when finished.
-      const hold = this.cartChanged || (this.wantsAction && this.looks.length > 0);
+      const hold = this.cartChanged || (this.wantsAction && (this.looks.length > 0 || foodWords(message) !== ""));
       let shown = 0;
       let text = "";
       const show = (upTo: number) => {
@@ -251,6 +253,15 @@ class TurnRun {
         if (!this.cartChanged && this.wantsAction && (claimsAdded(text) || plansToAdd(text))) await this.makeTrue(text);
         const empty = !text.trim() && !this.cartChanged;
         const found = findProblems({ text, trace: this.trace, looks: this.looks, cartChanged: this.cartChanged, wantsAction: this.wantsAction, halfSwap: this.swap && this.added.size > 0 && !this.removed, known, seen: this.dishes });
+        if (!found.length && !this.trace.length && this.wantsAction && !corrected.has("no_look") && foodWords(message)) {
+          corrected.add("no_look");
+          const results = await this.searchIfSold(foodWords(message));
+          if (results) {
+            this.log.push({ role: "assistant", content: text || "(no reply)" }, { role: "user", content: asCorrection("no_look") }, { role: "user", content: asResults(results) });
+            for (const n of knownNumbers(this.log)) known.add(n);
+            continue;
+          }
+        }
         const problem = (empty && !found.length ? (["promise"] as const) : found).find((p) => !corrected.has(p));
         if (problem && round < MAX_ROUNDS - 1) {
           corrected.add(problem);
@@ -287,8 +298,11 @@ class TurnRun {
   private async finish(unsaid: string, whole: string, continues = false) {
     this.state.offered = this.looks.some((l) => l.found);
     if (!this.cartChanged) {
+      const missing = saysNo(whole) ? "" : this.missing;
+      if (missing && !continues) this.sayBlock(missing);
       if (unsaid && continues) this.say(unsaid);
       else if (unsaid) this.sayBlock(unsaid);
+      if (missing && continues) this.sayBlock(missing);
       if (!this.said.trim()) this.say(GAVE_UP);
       this.cards = cardsFor(this.said, this.dishes);
       const readAnOrder = this.trace.some((x) => x.ok && (x.tool === "track_order" || x.tool === "cancel_order"));
@@ -341,6 +355,24 @@ class TurnRun {
     const r = await this.call("search_restaurants", this.searchLimits(this.withLimits(query ? { query } : {})));
     if (r.ok) this.looks.push({ found: r.data.restaurants.length > 0, askWhich: false });
     return resultForModel("search_restaurants", r);
+  }
+  /** For a message that names food. Null when Twiggy sells nothing by that name anywhere, because then it may not be about food. */
+  private async searchIfSold(query: string): Promise<string | null> {
+    const args = this.searchLimits(this.withLimits({ query }));
+    const r = await this.call("search_restaurants", args);
+    if (!r.ok || (!r.data.restaurants.length && !r.data.blocked_examples.length && !r.data.notes.some((n: string) => n.includes(" sells ")))) return null;
+    this.noteSearch(r, args);
+    return resultForModel("search_restaurants", r);
+  }
+  /** Remembers a search for what the user asked for, and whether it found anything. */
+  private noteSearch(r: ToolResult & { ok: true }, args: Record<string, unknown>) {
+    const found = r.data.restaurants.length > 0;
+    const askWhich = r.data.notes.some((n: string) => n.includes("which one they meant"));
+    this.looks.push({ found, askWhich });
+    const wish = args.query ?? args.cuisine;
+    if (!wish) return;
+    const [example] = r.data.blocked_examples;
+    this.missing = found || askWhich ? "" : `Nothing in ${r.data.applied_filters.city} matches "${wish}" and fits you.${example ? ` For example, ${example.name}: ${example.reason}.` : ""}`;
   }
   /** After an empty search: anything that fits the user, or for a swap, anything from the same restaurant. */
   private async searchWider(): Promise<string> {
@@ -416,7 +448,7 @@ class TurnRun {
       return r;
     }
     const r = await this.call(name, args, call.id);
-    if (r.ok && name === "search_restaurants") this.looks.push({ found: r.data.restaurants.length > 0, askWhich: r.data.notes.some((n: string) => n.includes("which one they meant")) });
+    if (r.ok && name === "search_restaurants") this.noteSearch(r, args);
     if (r.ok && name === "get_menu") this.looks.push({ found: r.data.dishes.some((d: any) => d.safe_for_user), askWhich: false });
     return r;
   }

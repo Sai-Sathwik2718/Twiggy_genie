@@ -1,4 +1,5 @@
 import { ModelError } from "@twiggy/agent";
+import { saysNo } from "../../packages/agent/src/check.ts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { chat, ScriptedModel } from "../support/genie.ts";
 import { dishesWhere, rawRestaurant } from "../support/oracle.ts";
@@ -362,6 +363,42 @@ describe("the chat endpoint", () => {
     model.script({ text: "one" }, { text: "two" });
     const both = await Promise.all([chat(s.url, p.token, "hi"), chat(s.url, p.token, "hi")]);
     expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+});
+
+describe("faults found by requests Genie had never seen", () => {
+  it("looks for food the user named when the model only says that it does not understand", async () => {
+    const p = await person({ city: "Delhi", diet: "eggetarian" });
+    let id = "";
+    const r = await p.says("brownie please", { text: "I'm sorry, I can't understand. Could you clarify?" }, (q) => {
+      id = JSON.parse(String(q.messages.at(-1)!.content).replace(/^\[.*?\] /, "")).restaurants[0].dishes[0].dish_id;
+      return add(id);
+    }, { text: "Here you go." });
+    expect(r.text).not.toContain("clarify");
+    expect((await p.cart()).items[0].name).toContain("Chocolate Brownie");
+    expect(r.done.awaiting_confirmation).toBe(true);
+  });
+  it("does not search for words that are not food", async () => {
+    const p = await person();
+    const r = await p.says("my name is Ravi", { text: "Nice to meet you, Ravi! What would you like to eat?" });
+    expect(r.text).toBe("Nice to meet you, Ravi! What would you like to eat?");
+  });
+  it.each([
+    ["I found some safe options for you. Would you like a dosa?", false],
+    ["How about a dosa? It has no soy and doesn't contain any tree nuts.", false],
+    ["These are soy-free: Rava Upma and Veg Biryani.", false],
+    ["Prawns are shellfish, so how about a veg curry?", true],
+    ["Every Chinese dish contains soy. How about a dosa?", true],
+    ["Unfortunately that is unavailable.", true],
+    ["I couldn’t find any.", true],
+  ])("knows whether a reply refuses: %s", (text, refuses) => expect(saysNo(text)).toBe(refuses));
+  it("says that the wish cannot be met, and why, when the model only offers something else", async () => {
+    const p = await person({ city: "Mumbai", diet: "veg", allergens: ["soy"] });
+    const r = await p.says("chinese food please", { calls: [["search_restaurants", { cuisine: "Chinese" }]] }, { text: "Would you like a dosa?" }, { text: "I found a safe option for you. Would you like a dosa?" });
+    expect(r.text).toMatch(/^Nothing in Mumbai matches "chinese" and fits you\. For example, .+: contains soy/i);
+    expect(r.text).toContain("Would you like a dosa?");
+    const honest = await (await person({ city: "Mumbai", diet: "veg", allergens: ["soy"] })).says("chinese food please", { calls: [["search_restaurants", { cuisine: "Chinese" }]] }, { text: "?" }, { text: "Sorry, every Chinese dish here has soy. Would you like a dosa?" });
+    expect(honest.text).not.toContain("Nothing in Mumbai");
   });
 });
 

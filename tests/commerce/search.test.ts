@@ -84,6 +84,11 @@ describe("free text", () => {
       expect(d.spice_level).toBeGreaterThanOrEqual(3);
     }
   });
+  it.each(["6 prawn curries", "six prawn curries", "2 plates of prawn curry"])("%s: how many is not part of the name", async (query) => {
+    const got = found(await t.shop.search(await t.user({ city: "Chennai" }), { query }));
+    expect(got.length).toBeGreaterThan(0);
+    for (const d of got) expect(d.name).toMatch(/prawn curry/i);
+  });
   it("finds desserts", async () => {
     const got = await t.shop.search(await t.user({ diet: "veg", allergens: ["tree_nut"] }), { query: "a dessert", max_price: 150 });
     expect(got.restaurants.every((r) => r.cuisine === "Desserts")).toBe(true);

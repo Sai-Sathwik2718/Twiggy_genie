@@ -74,6 +74,9 @@ export class Catalog {
 
     const [restaurants, dishes] = await Promise.all([this.db.restaurant.findMany({ where: { city } }), this.cityDishes(city)]);
     const byId = new Map(restaurants.map((r) => [r.id, r]));
+    // "6 prawn curries": how many is not part of a dish's name. Restaurant names, which do have numbers, are read from the text.
+    const words = parsed.tokens.filter((t) => !/^\d+$/.test(t));
+    const tokens = words.length ? words : parsed.tokens;
     const text = ` ${(input.query ?? "").toLowerCase().replace(/[^\w ]/g, " ")} `;
     const named = restaurants.filter((r) => text.includes(` ${r.name.toLowerCase()} `));
 
@@ -84,15 +87,15 @@ export class Catalog {
       // "paneer from Spice House 94": the other words narrow the menu when something on it matches them.
       const ids = new Set(named.map((r) => r.id));
       const nameTokens = new Set(named.flatMap((r) => tokenize(r.name)));
-      const rest = parsed.tokens.filter((t) => !nameTokens.has(t));
+      const rest = tokens.filter((t) => !nameTokens.has(t));
       const menu = dishes.filter((d) => ids.has(d.restaurantId));
       const narrowed = menu.filter((d) => matches(rest, d.name));
       candidates = narrowed.length ? narrowed : menu;
     } else {
-      candidates = dishes.filter((d) => matches(parsed.tokens, `${d.name} ${byId.get(d.restaurantId)?.cuisine}`));
+      candidates = dishes.filter((d) => matches(tokens, `${d.name} ${byId.get(d.restaurantId)?.cuisine}`));
       if (!candidates.length) {
-        soldElsewhere = (await this.citiesSelling(parsed.tokens)).length > 0;
-        if (!soldElsewhere) similar = await this.similarNames(parsed.tokens);
+        soldElsewhere = (await this.citiesSelling(tokens)).length > 0;
+        if (!soldElsewhere) similar = await this.similarNames(tokens);
       }
     }
     if (input.cuisine) {
