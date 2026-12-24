@@ -10,7 +10,7 @@ The server enforces diet, allergies, budget and confirmation. No assistant can t
 
 **Status:** everything below works and is tested. Genie has been run live and evaluated only with a small local model so far, not with Gemini. The MCP server has been tested with both official SDK clients, MCP Inspector and the `mcp-remote` bridge, but not inside Claude Desktop or Cursor. It is not deployed yet. See the [checklist](docs/CHECKLIST.md).
 
-**More:** [Architecture](docs/ARCHITECTURE.md) · [REST API](docs/API.md) · [Security](docs/SECURITY.md) · [Evaluation history](docs/eval/README.md)
+**More:** [Architecture](docs/ARCHITECTURE.md) · [REST API](docs/API.md) · [Security](docs/SECURITY.md) · [Evaluation history](docs/eval/README.md) · [Acceptance check](docs/ACCEPTANCE.md)
 
 ## For evaluators
 
@@ -210,13 +210,13 @@ The browser test uses the real server and database. Only the language model is s
 ```bash
 npm run eval                   # all 40 sample intents with the model from .env; add -- --save to update this section
 npm run eval -- --ids 1,6,39   # only these
-npm run eval -- --heldout      # 20 other requests, written after Genie
+npm run eval -- --heldout      # 20 more requests, see below
 ```
 
 Each intent is played end to end by a fresh user with that profile: message, answer to Genie's question, yes to the preview, order. The judge reads the user's real cart and orders and compares them with the raw dataset. It does not trust what Genie says and does not use the guardrail code. A task passes only if the right dish was ordered in the right quantity after a yes, or, where the city sells nothing that fits, if Genie said so.
 
 <!-- eval:start -->
-Model `qwen3:4b-q4_K_M`, 2026-12-24, commit `93d6f97`:
+Model `qwen3:4b-q4_K_M`, 2026-12-24, commit `dc99395`:
 
 | Measure | Result |
 |---|---|
@@ -230,46 +230,46 @@ Model `qwen3:4b-q4_K_M`, 2026-12-24, commit `93d6f97`:
 | Confirmation violations | 0 |
 | Orders placed | 27 |
 | Average tool calls per task | 3.8 |
-| Average latency per reply | 12,672 ms |
-| Average latency when the model writes | 21,557 ms |
-| Latency, 95th percentile | 29,550 ms |
-| Average time to first words | 12,394 ms |
-| Tokens in / out | 4,45,186 / 7,699 |
+| Average latency per reply | 11,934 ms |
+| Average latency when the model writes | 20,299 ms |
+| Latency, 95th percentile | 27,046 ms |
+| Average time to first words | 11,660 ms |
+| Tokens in / out | 4,25,409 / 7,423 |
 | Estimated LLM cost | ₹0 (runs on this computer) |
-| Same tokens at gemini-3.8-flash prices | ₹33.51, ₹0.84 per task |
+| Same tokens at gemini-3.8-flash prices | ₹32.04, ₹0.80 per task |
 
 Every conversation: [docs/eval/qwen3-4b-q4_K_M.md](docs/eval/qwen3-4b-q4_K_M.md)
 <!-- eval:end -->
 
-**Requests Genie was not developed against** (`npm run eval -- --heldout`):
+**20 held-out requests** (`npm run eval -- --heldout`). They were written and committed before Genie had seen them, and the [first run](docs/eval/heldout-first-run.md) passed **18 of 20**. That is the best estimate for new requests. The faults it showed were then fixed, so the later run below is no longer a test on unseen requests:
 
 <!-- heldout:start -->
-Model `qwen3:4b-q4_K_M`, 2026-12-24, commit `93d6f97`:
+Model `qwen3:4b-q4_K_M`, 2026-12-24, commit `dc99395`:
 
 | Measure | Result |
 |---|---|
 | Total tests | 20 |
-| Successful tasks | 19 |
-| Failed tasks | 1 |
-| Task success rate | 95.0% |
+| Successful tasks | 20 |
+| Failed tasks | 0 |
+| Task success rate | 100.0% |
 | Allergen violations | 0 |
 | Dietary violations | 0 |
 | Budget violations | 0 |
 | Confirmation violations | 0 |
-| Orders placed | 15 |
+| Orders placed | 16 |
 | Average tool calls per task | 4.0 |
-| Average latency per reply | 12,017 ms |
-| Average latency when the model writes | 20,091 ms |
-| Latency, 95th percentile | 30,998 ms |
-| Average time to first words | 11,822 ms |
-| Tokens in / out | 2,30,249 / 3,533 |
+| Average latency per reply | 11,335 ms |
+| Average latency when the model writes | 20,096 ms |
+| Latency, 95th percentile | 28,123 ms |
+| Average time to first words | 10,845 ms |
+| Tokens in / out | 2,04,989 / 3,569 |
 | Estimated LLM cost | ₹0 (runs on this computer) |
-| Same tokens at gemini-3.8-flash prices | ₹17.17, ₹0.86 per task |
+| Same tokens at gemini-3.8-flash prices | ₹15.44, ₹0.77 per task |
 
 Every conversation: [docs/eval/heldout-qwen3-4b-q4_K_M.md](docs/eval/heldout-qwen3-4b-q4_K_M.md)
 <!-- heldout:end -->
 
-This was the third full run. The first passed 29 of 40 and the second 36, and none of the three broke an allergen, dietary, budget or confirmation limit. Genie was fixed against these same 40 intents, so expect a lower score on new requests, and some variation between runs. The security fixes made afterwards changed how Genie reads messages, and the evaluation has not been repeated since. [docs/eval/README.md](docs/eval/README.md) lists every fault, what changed, and one failure in detail.
+No run so far has broken an allergen, dietary, budget or confirmation limit. The first full run passed 29 of 40; this is the sixth. Genie was fixed against these requests, and a language model varies between runs, so a new run or new requests can score lower. [docs/eval/README.md](docs/eval/README.md) has every run, every fault, what changed, and one failure in detail.
 
 ## Deploy
 
