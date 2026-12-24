@@ -96,6 +96,19 @@ npm run build:web && npm run test:web    # clicks through it in Chrome or Edge; 
 
 The browser test uses the real API, database and MCP server. Only the language model is scripted.
 
+## Evaluation
+
+```bash
+npm run eval                   # all 40 sample intents with the model from .env; add -- --save to update this section
+npm run eval -- --ids 1,6,39   # only these
+```
+
+Each intent is played end to end by a fresh user with that profile: message, answer to Genie's question, yes to the preview, order. The judge reads the user's real cart and orders and compares them with the raw dataset. It does not trust what Genie says and does not use the guardrail code. A task passes only if the right dish was ordered in the right quantity after a yes, or, where the city sells nothing that fits, if Genie said so.
+
+<!-- eval:start -->
+Not run yet.
+<!-- eval:end -->
+
 ## Rules the server enforces
 
 - **Allergies and diet** are checked in search, on adding, at preview and again when ordering. A request can make the profile stricter, never looser.

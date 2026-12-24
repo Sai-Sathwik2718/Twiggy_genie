@@ -26,7 +26,8 @@
     "dev:web": "npm run dev -w @twiggy/web",
     "build:web": "npm run build -w @twiggy/web",
     "start:web": "npm run start -w @twiggy/web",
-    "test:web": "node tests/web/browser.ts"
+    "test:web": "node tests/web/browser.ts",
+    "eval": "node --env-file-if-exists=.env scripts/evaluate.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

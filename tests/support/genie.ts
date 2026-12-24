@@ -29,16 +29,23 @@ export class ScriptedModel implements ChatModel {
   }
 }
 
-export interface ChatResult { status: number; text: string; events: { type: string; data: any }[]; done: any; error: any; of: (type: string) => any[]; raw: string }
+export interface ChatResult { status: number; text: string; events: { type: string; data: any }[]; done: any; error: any; of: (type: string) => any[]; raw: string; /** Until the first words of the reply arrived. */ firstTextMs?: number }
 /** Sends one chat message and collects the whole event stream. */
 export async function chat(url: string, token: string, message: string, conversation_id?: string): Promise<ChatResult> {
+  const at = Date.now();
   const res = await fetch(`${url}/api/chat`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ message, conversation_id }) });
-  const raw = await res.text();
+  let raw = "";
+  let firstTextMs: number | undefined;
+  const decoder = new TextDecoder();
+  for await (const bytes of res.body!) {
+    raw += decoder.decode(bytes, { stream: true });
+    if (firstTextMs === undefined && raw.includes("event: text\n")) firstTextMs = Date.now() - at;
+  }
   if (!res.headers.get("content-type")?.startsWith("text/event-stream")) return { status: res.status, text: "", events: [], done: null, error: JSON.parse(raw).error, of: () => [], raw };
   const events = raw.split("\n\n").flatMap((block) => {
     const type = /^event: (.+)$/m.exec(block)?.[1];
     return type ? [{ type, data: JSON.parse(/^data: (.+)$/m.exec(block)![1]!) }] : [];
   });
   const of = (type: string) => events.filter((e) => e.type === type).map((e) => e.data);
-  return { status: res.status, raw, events, of, text: of("text").map((d) => d.delta).join(""), done: of("done")[0], error: of("error")[0] };
+  return { status: res.status, raw, firstTextMs, events, of, text: of("text").map((d) => d.delta).join(""), done: of("done")[0], error: of("error")[0] };
 }

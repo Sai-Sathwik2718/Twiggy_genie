@@ -1,0 +1,85 @@
+/**
+ * Runs the sample intents end to end against the real server, database and language model, and reports what happened.
+ *   npm run eval                    all 40 intents
+ *   npm run eval -- --ids 1,6,39    only these
+ *   npm run eval -- --parallel 4    several users at once, for a hosted model
+ *   npm run eval -- --save          also writes docs/eval/<model>.md and the table in the README
+ * Uses the LLM_* settings and a throwaway database. Needs: npm run db:up
+ */
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { MODEL_DOWN, OpenAiCompatibleModel } from "@twiggy/agent";
+import { loadConfig } from "../apps/api/src/config.ts";
+import { loadDataset } from "./dataset.ts";
+import { markdownDetails, markdownSummary, printReport, summarize, type Run } from "./eval/report.ts";
+import type { Result } from "./eval/run.ts";
+
+process.env.TEST_TEMPLATE = "twiggy_eval_template";
+const { default: setup } = await import("../tests/support/global-setup.ts");
+const { cloneDb } = await import("../tests/support/db.ts");
+const { start } = await import("../apps/api/src/index.ts");
+const { runIntent } = await import("./eval/run.ts");
+
+const { values: args } = parseArgs({ options: { ids: { type: "string" }, parallel: { type: "string", default: "1" }, save: { type: "boolean", default: false } } });
+const wanted = args.ids?.split(",").map(Number);
+const intents = loadDataset().intents.filter((i) => !wanted || wanted.includes(i.id));
+if (!intents.length) throw new Error("No intent has one of these ids. They run from 1 to 40.");
+if (args.save && intents.length < 25) throw new Error("Only runs of at least 25 intents are saved.");
+
+const config = loadConfig();
+if (!config.llm) throw new Error("The evaluation needs a language model. Set LLM_API_KEY in .env, or point LLM_BASE_URL at a local one.");
+const { model } = config.llm;
+await new OpenAiCompatibleModel(config.llm).chat({ messages: [{ role: "user", content: "Say ok." }], tools: [], onText: () => {} }).catch((err) => {
+  throw new Error(`The language model does not answer, so nothing was evaluated: ${err.message}`);
+});
+
+const root = new URL("../", import.meta.url);
+const git = (...a: string[]) => execFileSync("git", a, { cwd: fileURLToPath(root), encoding: "utf8" }).trim();
+const began = Date.now();
+const dropTemplate = await setup();
+const clone = await cloneDb();
+const server = await start({ ...config, port: 0, databaseUrl: clone.url });
+const results: Result[] = [];
+let failure: unknown;
+try {
+  const queue = [...intents];
+  let down = 0;
+  await Promise.all(Array.from({ length: Math.max(1, Number(args.parallel)) }, async () => {
+    for (let intent = queue.shift(); intent; intent = queue.shift()) {
+      const r = await runIntent(server.url, intent);
+      results.push(r);
+      console.log(`${r.success ? "pass" : "FAIL"}  ${String(intent.id).padStart(2)}  ${intent.text} (${intent.profile.city})  ${Math.round(r.steps.reduce((n, s) => n + s.ms, 0) / 1000)} s${r.problems.map((p) => `\n          ${p}`).join("")}`);
+      down = r.steps.some((s) => s.reply.includes(MODEL_DOWN)) ? down + 1 : 0;
+      if (down >= 3) throw new Error("The language model failed in three tasks in a row, so the run was stopped. Nothing was saved.");
+    }
+  }));
+} catch (err) {
+  failure = err;
+} finally {
+  await server.stop();
+  await clone.drop();
+  await dropTemplate();
+}
+if (failure) throw failure;
+
+results.sort((a, b) => a.intent.id - b.intent.id);
+const changed = git("status", "--porcelain", "--", "apps", "packages", "scripts") !== "";
+const run: Run = { model, local: /^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(config.llm.baseUrl), at: new Date(), seconds: (Date.now() - began) / 1000, commit: git("rev-parse", "--short", "HEAD") + (changed ? " with local changes" : "") };
+const summary = summarize(results, run);
+console.log(`\n${printReport(summary, run)}`);
+const details = markdownDetails(results, summary, run);
+mkdirSync(new URL(".data/", root), { recursive: true });
+writeFileSync(new URL(".data/eval-last.md", root), details);
+console.log("Every conversation: .data/eval-last.md");
+if (args.save) {
+  mkdirSync(new URL("docs/eval/", root), { recursive: true });
+  const file = `docs/eval/${model.replace(/[^\w.-]+/g, "-")}.md`;
+  writeFileSync(new URL(file, root), details);
+  const readme = readFileSync(new URL("README.md", root), "utf8");
+  const block = /(<!-- eval:start -->)[^]*(<!-- eval:end -->)/;
+  if (!block.test(readme)) throw new Error("README.md has lost its eval markers.");
+  writeFileSync(new URL("README.md", root), readme.replace(block, (_, a, b) => `${a}\n${markdownSummary(summary, run)}\n\nEvery conversation: [${file}](${file})\n${b}`));
+  console.log(`Saved ${file} and the README table.`);
+}

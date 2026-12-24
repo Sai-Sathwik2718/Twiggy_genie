@@ -82,7 +82,11 @@ export class OpenAiCompatibleModel implements ChatModel {
       if (data === "[DONE]") return void (finished = true);
       const chunk = JSON.parse(data);
       if (chunk.error) throw new ModelError(String(chunk.error.message ?? "the model reported an error").slice(0, 300));
-      if (chunk.usage) usage = { prompt_tokens: chunk.usage.prompt_tokens ?? 0, completion_tokens: chunk.usage.completion_tokens ?? 0 };
+      if (chunk.usage) {
+        const { prompt_tokens = 0, completion_tokens = 0, total_tokens = 0 } = chunk.usage;
+        // Thinking is billed as output, but some providers count it only in the total.
+        usage = { prompt_tokens, completion_tokens: Math.max(completion_tokens, total_tokens - prompt_tokens) };
+      }
       const choice = chunk.choices?.[0];
       if (choice?.finish_reason) finished = true;
       if (choice?.delta?.content) {

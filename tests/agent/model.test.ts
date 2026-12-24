@@ -37,6 +37,10 @@ const ask = async () => {
 };
 const delta = (d: object, finish_reason: string | null = null) => ({ choices: [{ delta: d, finish_reason }] });
 
+it("counts thinking tokens that appear only in the total", async () => {
+  answers = [{ lines: [delta({ content: "hi" }, "stop"), { choices: [], usage: { prompt_tokens: 100, completion_tokens: 5, total_tokens: 145 } }] }];
+  expect((await ask()).usage).toEqual({ prompt_tokens: 100, completion_tokens: 45 });
+});
 it("streams text and reads usage", async () => {
   answers = [{ lines: [delta({ content: "₹120 " }), delta({ content: "डोसा" }, "stop"), { choices: [], usage: { prompt_tokens: 9, completion_tokens: 4 } }] }];
   expect(await ask()).toMatchObject({ text: "₹120 डोसा", shown: "₹120 डोसा", usage: { prompt_tokens: 9, completion_tokens: 4 }, toolCalls: [] });
