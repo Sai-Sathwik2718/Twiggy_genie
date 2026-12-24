@@ -21,11 +21,12 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p apps/web/tsconfig.json",
     "test": "vitest run",
     "check": "npm run typecheck && npm run validate:data && npm test",
+    "start": "node --env-file-if-exists=.env scripts/start.ts",
+    "smoke": "node scripts/smoke.ts",
     "dev:api": "node --watch --env-file-if-exists=.env apps/api/src/index.ts",
     "start:api": "node --env-file-if-exists=.env apps/api/src/index.ts",
     "dev:web": "npm run dev -w @twiggy/web",
     "build:web": "npm run build -w @twiggy/web",
-    "start:web": "npm run start -w @twiggy/web",
     "test:web": "node tests/web/browser.ts",
     "eval": "node --env-file-if-exists=.env scripts/evaluate.ts",
     "audit:deps": "node scripts/audit.ts"

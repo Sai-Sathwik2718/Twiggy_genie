@@ -1,0 +1,27 @@
+# Render blueprint: https://render.com/docs/blueprint-spec
+# The database is not here, because Render deletes free databases after 30 days. See "Deploy" in README.md.
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: docker
+    plan: free
+    region: singapore
+    # A static page. A check that used the database would keep a free Neon database awake all month.
+    healthCheckPath: /
+    envVars:
+      - key: DATABASE_URL
+        sync: false # Render asks for it
+      - key: LLM_API_KEY
+        sync: false # Render asks for it. Leave empty to run without Genie.
+      - key: JWT_SECRET
+        generateValue: true
+      - key: LLM_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai
+      - key: LLM_MODEL
+        value: gemini-3.8-flash
+      - key: LLM_REASONING_EFFORT
+        value: low
+      - key: TRUST_PROXY
+        value: "2" # confirm with: npm run smoke -- https://YOUR-APP.onrender.com --limits
+      - key: CHAT_TURNS_PER_HOUR
+        value: "300"

@@ -32,7 +32,7 @@ All were found by attacking a running server or reading the code. All are fixed,
 | Null bytes, broken URLs, unknown encodings, and names like `constructor` as a city or allergen | Error 500. Nothing leaked | Clear 4xx errors |
 | `effect` 3.20.0 and `mysql2` 3.24.4 have known vulnerabilities, both rated high | Low here: only Prisma's command-line tool uses them, not the server | Overridden with fixed versions. No Prisma release has done so yet |
 
-Also added: a Content Security Policy, HTTPS-only headers, `no-store` on answers, and session cookies that are ignored on requests caused by other sites.
+Also added: a Content Security Policy that runs only the site's own scripts, HTTPS-only headers, `no-store` on answers, and session cookies that are ignored on requests caused by other sites.
 
 ## What was tested and held
 
@@ -53,7 +53,6 @@ Also added: a Content Security Policy, HTTPS-only headers, `no-store` on answers
 - **Signing up shows whether an email already has an account.**
 - **`POST /api/eval/token` is public,** because the evaluators need it. Its users hold no real data, but each one takes a database row.
 - **Limits are kept in memory,** so each server counts separately and a restart resets them.
-- **Inline scripts are allowed** by the Content Security Policy, because Next.js needs them on static pages.
 - **Unlabelled allergens cannot be checked.** For example, the dataset has no data on sesame. The user is told.
 - No outside security review has been done.
 

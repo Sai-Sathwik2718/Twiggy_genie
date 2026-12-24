@@ -6,6 +6,7 @@ import { ZodError } from "zod";
 import { authOf, rateLimit, requireAuth, Tokens } from "./auth.ts";
 import type { Config } from "./config.ts";
 import { apiRoutes } from "./routes.ts";
+import { webApp } from "./web.ts";
 
 const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   if (res.headersSent) return next(err);
@@ -69,6 +70,8 @@ export function createApp(db: Db, config: Config, model: ChatModel | null = conf
   const mcp = createMcpEndpoint(shop);
   app.all("/mcp", rateLimit(1200, 60, { cost: (req) => (Array.isArray(req.body) ? req.body.length : 1) }), requireAuth(tokens, { bearerOnly: true }), (req, res) => mcp(req, res, authOf(res)));
   app.use("/api", apiRoutes(shop, tokens, config, model));
+  const web = config.webDir && webApp(config.webDir);
+  if (web) app.use(web);
   app.use(() => {
     throw new DomainError("NOT_FOUND", "No such endpoint.", 404);
   });

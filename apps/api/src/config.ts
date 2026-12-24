@@ -1,4 +1,6 @@
+import { existsSync } from "node:fs";
 import type { LlmConfig } from "@twiggy/agent";
+import { WEB_DIR } from "./web.ts";
 
 const number = (name: string, fallback: number) => {
   const raw = process.env[name];
@@ -12,7 +14,7 @@ export interface Config {
   port: number;
   databaseUrl: string;
   jwtSecret: string;
-  /** Browser origins allowed to call /api from another domain. The web app proxies /api, so it needs none. */
+  /** Browser origins allowed to call /api from another domain. The web app is on the same address, so it needs none. */
   corsOrigins: string[];
   secureCookies: boolean;
   /** How many proxies in front of the API add to X-Forwarded-For. 0 ignores that header, because a client can write anything in it. */
@@ -21,6 +23,8 @@ export interface Config {
   chatTurnsPerHour: number;
   confirmationTtlSeconds: number;
   stageSeconds: number[];
+  /** The built web app, or null to serve only /api and /mcp. */
+  webDir: string | null;
   /** Null switches Genie off. Everything else still works. */
   llm: LlmConfig | null;
 }
@@ -40,7 +44,7 @@ export function loadConfig(): Config {
   const stageSeconds = (process.env.ORDER_STAGE_SECONDS || "20,40,60,80").split(",").map(Number);
   if (stageSeconds.length !== 4 || stageSeconds.some((s) => !(s > 0))) throw new Error("ORDER_STAGE_SECONDS must be four positive numbers, such as 20,40,60,80");
   return {
-    port: number("PORT", 8787), llm: loadLlm(), databaseUrl: DATABASE_URL, jwtSecret: JWT_SECRET, stageSeconds,
+    port: number("PORT", 8787), llm: loadLlm(), webDir: existsSync(WEB_DIR) ? WEB_DIR : null, databaseUrl: DATABASE_URL, jwtSecret: JWT_SECRET, stageSeconds,
     corsOrigins: (process.env.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     secureCookies: process.env.NODE_ENV === "production", confirmationTtlSeconds: number("CONFIRMATION_TTL_SECONDS", 600),
     trustProxy: number("TRUST_PROXY", 0), chatTurnsPerHour: number("CHAT_TURNS_PER_HOUR", 1000),

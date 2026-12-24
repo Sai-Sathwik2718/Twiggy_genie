@@ -8,6 +8,7 @@ const model = new ScriptedModel();
 const s = useServer({ chatTurnsPerHour: 45, secureCookies: true }, model);
 /** No proxy in front, so X-Forwarded-For must count for nothing. */
 const direct = useServer({ trustProxy: 0 });
+const proxied = useServer({ trustProxy: 2 });
 const call = (method: string, path: string, opts?: Parameters<typeof request>[3]) => request(s.url, method, path, opts);
 const userOf = async (token: string) => (await call("GET", "/api/me", { token })).json.user;
 
@@ -98,6 +99,12 @@ describe("limits", () => {
     for (let i = 0; i < 21; i++)
       statuses.push((await request(direct.url, "POST", "/api/auth/signup", { body: { email: `f${i}@example.com`, password: "long enough", name: "F", profile: {} }, headers: { "X-Forwarded-For": `10.0.0.${i}` } })).status);
     expect(statuses).toEqual([...Array(20).fill(201), 429]);
+  });
+
+  it("behind two proxies, the client's own address is found whatever else the header claims", async () => {
+    const seen = async (server: { url: string }) => (await request(server.url, "GET", "/api/health", { headers: { "X-Forwarded-For": "1.1.1.1, 198.51.100.7, 10.0.0.1" } })).json.client;
+    expect(await seen(proxied)).toBe("198.51.100.7");
+    expect(await seen(direct)).toMatch(/127\.0\.0\.1$/);
   });
 
   it("chat is limited per user, and for everyone together", async () => {

@@ -1,0 +1,15 @@
+# Start from nothing, so that .env and other local files can never end up in an image.
+*
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!apps
+!packages
+!scripts
+!data
+**/node_modules
+**/.next
+**/out
+**/.env*
+**/generated
+**/*.tsbuildinfo

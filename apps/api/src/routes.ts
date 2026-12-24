@@ -35,9 +35,10 @@ export function apiRoutes(shop: Commerce, tokens: Tokens, config: Config, model:
   // A connected assistant must not be able to loosen the diet or allergens it is held to.
   const accountOwner = requireAuth(tokens, { kinds: ["session", "eval"] });
 
-  api.get("/health", async (_req, res) => {
+  /** `client` is the caller's own address as the limits see it, to check TRUST_PROXY after a deployment. */
+  api.get("/health", async (req, res) => {
     await db.$queryRaw`SELECT 1`;
-    res.json({ ok: true });
+    res.json({ ok: true, genie: model !== null, client: req.ip });
   });
   api.get("/meta", (_req, res) => {
     res.json({ diets: DIETS, cuisines: CUISINES, allergens: TRACKED_ALLERGENS, cities: Object.fromEntries(Object.entries(AREAS).map(([city, areas]) => [city, Object.keys(areas)])) });

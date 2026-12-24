@@ -1,29 +1,20 @@
 # Twiggy Genie
 
-AI-powered food ordering for Twiggy, a food delivery app in 6 Indian cities. Any MCP-capable assistant can search, build a cart and order for a signed-in user, and the server enforces diet, allergy, budget and confirmation rules.
+Order food by talking to an AI assistant. Twiggy is a food delivery app in 6 Indian cities, and this repository holds:
 
-**Status:** the commerce API, the MCP server, the Genie agent and the web app work and are tested. Genie has been run live and evaluated only with a small local model so far, not with Gemini. See [docs/CHECKLIST.md](docs/CHECKLIST.md) and [docs/SECURITY.md](docs/SECURITY.md).
+- **a commerce backend:** 120 restaurants, 3,000 dishes, carts, orders and an order simulator
+- **a remote MCP server** at `/mcp`, so any MCP-capable assistant can order for a signed-in user
+- **Genie,** Twiggy's own web agent, which uses the same MCP tools
 
-## Run it
+The server enforces diet, allergies, budget and confirmation. No assistant can talk its way around them.
 
-Needs Node 24.11 or newer, and Docker for the local Postgres.
+**Status:** everything below works and is tested. Genie has been run live and evaluated only with a small local model so far, not with Gemini. The MCP server has been tested with both official SDK clients, MCP Inspector and the `mcp-remote` bridge, but not inside Claude Desktop or Cursor. It is not deployed yet. See the [checklist](docs/CHECKLIST.md).
 
-```bash
-npm install
-cp .env.example .env      # then set JWT_SECRET: openssl rand -base64 48
-npm run setup             # starts Postgres, applies migrations, loads 120 restaurants and 3,000 dishes
-npm run start:api         # http://127.0.0.1:8787, MCP at /mcp
-npm run check             # typecheck, dataset validation and all tests
+**More:** [Architecture](docs/ARCHITECTURE.md) · [REST API](docs/API.md) · [Security](docs/SECURITY.md) · [Evaluation history](docs/eval/README.md)
 
-# in a second terminal
-npm run dev:web           # http://localhost:3000
-```
+## For evaluators
 
-To use a hosted Postgres, set `DATABASE_URL` and run `npm run db:migrate && npm run db:seed`.
-
-## Get a test token
-
-Every call creates a fresh user with the given profile. The token works for `/mcp` and `/api`.
+Get a token for a fresh user with any profile, then use it as the MCP bearer token:
 
 ```bash
 curl -X POST http://127.0.0.1:8787/api/eval/token \
@@ -32,18 +23,114 @@ curl -X POST http://127.0.0.1:8787/api/eval/token \
 # {"token":"..."}
 ```
 
-`diet` is `veg`, `jain`, `eggetarian` or `nonveg`. `city` defaults to Bengaluru. Leave out `budget` for no limit.
+`diet` is `veg`, `jain`, `eggetarian` or `nonveg`. `city` is Bengaluru, Mumbai, Delhi, Hyderabad, Chennai or Pune, and Bengaluru if left out. Without `budget` there is no limit. The token is valid for 7 days, on `/mcp` and `/api`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Browser[Web app] -->|chat, cart, checkout| API["/api"]
+  Outside[Claude, Cursor, Inspector] -->|bearer token| MCP["/mcp"]
+  API --> Genie
+  Genie -->|text and tool requests| LLM[Language model]
+  Genie -->|same tools, own token| MCP
+  API --> Core[Commerce rules and guardrails]
+  MCP --> Core
+  Core --> DB[(Postgres)]
+```
+
+One Node process serves all of it. REST and MCP are thin layers over the same class, so a rule exists only once. [ARCHITECTURE.md](docs/ARCHITECTURE.md) explains each flow.
+
+| Part | Built with |
+|---|---|
+| Web app | Next.js 16 (static build), React 19, Tailwind CSS 4, Lucide icons |
+| Server | Node.js running TypeScript directly, Express 5, Zod |
+| Data | PostgreSQL 17, Prisma 7 |
+| MCP | Official TypeScript SDK, Streamable HTTP |
+| Agent | Own loop, any OpenAI-compatible model with tool calling. Default: Gemini |
+| Sign-in | JWT, Argon2id |
+| Live updates | Server-Sent Events |
+| Tests | Vitest against a real Postgres, Playwright in a real browser |
+
+```
+apps/web             Web app
+apps/api             Sign-in, REST routes, and the process that serves everything
+packages/agent       Genie: reading messages, the turn loop, checks on the model
+packages/mcp-server  MCP tools and schemas
+packages/core        Commerce rules, guardrails, database schema and migrations
+packages/shared      Dataset schemas and constants
+data/                The official dataset, unmodified
+scripts/             Seeding, evaluation, production start, checks
+tests/               Automated tests
+docs/                Architecture, API, security, evaluation results
+```
+
+## Run it
+
+Needs Node 24.11 or newer, and Docker for the local Postgres.
+
+```bash
+npm install
+cp .env.example .env      # then set JWT_SECRET: openssl rand -base64 48
+npm run setup             # starts Postgres, creates the tables, loads the dataset
+npm run build:web
+npm start                 # website, /api and /mcp on http://127.0.0.1:8787
+```
+
+To work on the code, run `npm run dev:api`, and `npm run dev:web` in a second terminal. The page is then on http://localhost:3000.
+
+### Settings
+
+| Variable | Needed | Meaning |
+|---|---|---|
+| `DATABASE_URL` | yes | Postgres address. The example value is the local Docker database |
+| `JWT_SECRET` | yes | At least 32 characters. Changing it signs everybody out |
+| `LLM_API_KEY` | for Genie | Without it, everything except Genie works |
+| `LLM_BASE_URL`, `LLM_MODEL` | for Genie | Any OpenAI-compatible endpoint with tool calling. Default: Gemini |
+| `LLM_REASONING_EFFORT` | no | `minimal`, `low`, `medium` or `high`. Empty for models without it |
+| `CHAT_TURNS_PER_HOUR` | no | Replies per hour for all users together. Default 1000 |
+| `TRUST_PROXY` | when deployed | Proxies in front of the server. Default 0 |
+| `PORT` | no | Default 8787 |
+| `CONFIRMATION_TTL_SECONDS` | no | How long a preview can be ordered. Default 600 |
+| `ORDER_STAGE_SECONDS` | no | Seconds an order spends in each state. Default `20,40,60,80` |
+| `CORS_ORIGINS` | no | Other websites allowed to call `/api` |
+
+### Database and dataset
+
+`npm run db:migrate` creates the tables, and `npm run db:seed` loads the 120 restaurants and 3,000 dishes. Both can be run again safely. Seeding refuses a broken dataset, removes injected text from restaurant descriptions, and adds allergens that a dish's name gives away. `npm run validate:data` checks the dataset files on their own.
+
+## Signing in
+
+People sign up on the website and get a session cookie. Assistants and tests use a bearer token. In the web app, "Use another assistant" in the profile makes one. A token always means one user: no tool or route accepts a user id.
+
+`GET /api/restaurants`, `/api/cart`, `/api/orders` and the rest are listed in [API.md](docs/API.md).
 
 ## Connect an MCP client
 
 The endpoint is `/mcp`: Streamable HTTP, stateless, with `Authorization: Bearer <token>`.
+
+**MCP Inspector**
 
 ```bash
 npx @modelcontextprotocol/inspector --cli http://127.0.0.1:8787/mcp --transport http \
   --header "Authorization: Bearer $TOKEN" --method tools/list
 ```
 
-Cursor (`.cursor/mcp.json`):
+**Claude Desktop** (`claude_desktop_config.json`). It starts local programs, so the `mcp-remote` bridge forwards to the server. On macOS or Linux use `"command": "npx"` and leave out `"/c", "npx"`.
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "mcp-remote", "http://127.0.0.1:8787/mcp", "--header", "Authorization:${AUTH}"],
+      "env": { "AUTH": "Bearer YOUR_TOKEN" }
+    }
+  }
+}
+```
+
+**Cursor** (`.cursor/mcp.json`)
 
 ```json
 { "mcpServers": { "twiggy": { "url": "http://127.0.0.1:8787/mcp", "headers": { "Authorization": "Bearer YOUR_TOKEN" } } } }
@@ -61,40 +148,62 @@ Cursor (`.cursor/mcp.json`):
 | `track_order` | Status and history |
 | `cancel_order` | Cancels until the kitchen starts preparing |
 
-## Genie, the web agent
+### Example
 
-Set `LLM_API_KEY` in `.env`. The default model is Gemini; any OpenAI-compatible endpoint with tool calling works through `LLM_BASE_URL` and `LLM_MODEL`. Without a key, everything except Genie still runs.
+Real results, shortened, for a vegetarian in Hyderabad with a budget of ₹500:
 
-```bash
-curl -N -X POST http://127.0.0.1:8787/api/chat -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" -d '{"message":"order something spicy under 300"}'
+```
+search_restaurants {"query":"biryani","max_price":300}
+→ {"restaurants":[{"restaurant_id":"R100","name":"Masala Point 100", "matching_dishes":[
+     {"dish_id":"D2493","name":"Paneer Biryani (Special)","price":286,"eta_minutes":20, ...}]}],
+   "excluded":{"over_price":15,"diet":75,"restaurant_closed":10}, ...}
+
+add_to_cart {"dish_id":"D2493","quantity":2}
+→ {"total":572,"warnings":["₹572 is above the user's budget of ₹500."], ...}
+
+preview_order {}
+→ {"confirmation_id":"cnf_-_Ga...","requires_second_confirmation":true, ...}
+
+place_order {"confirmation_id":"cnf_-_Ga..."}         after the user's first yes
+→ {"error":{"code":"SECOND_CONFIRMATION_REQUIRED","confirmation_id":"cnf_JQBG...",
+   "reasons":["the total of ₹572 is above the user's budget of ₹500"]}}
+
+place_order {"confirmation_id":"cnf_JQBG..."}         after the second yes
+→ {"order_id":"TW...","status":"PLACED", ...}
 ```
 
-The reply is a Server-Sent Events stream: `text`, `tool_start`, `tool_end`, `cart`, `cards`, `preview`, `order`, then `done` with a `conversation_id` to send with the next message.
+## How Genie works
 
-Genie reaches Twiggy only through `/mcp`, with a 10-minute token for the signed-in user. The model chooses dishes and words. Code decides the rest:
+The model chooses dishes and words. Code decides everything that must not go wrong:
 
-- **Ordering.** The model is never given `place_order` or a confirmation id. Code calls it only when the whole message is a plain yes to the preview in Genie's last reply. "Yes but make it two" leads to a new preview.
+- **Ordering.** The model never gets `place_order` or a confirmation id. Code orders only when the whole message is a plain yes to the preview in Genie's last reply. "Yes but make it two" leads to a new preview.
 - **Asking or acting.** Genie asks one question when a message names no food and no limit ("something nice"), or points at something that does not exist yet ("make it two" with an empty cart). It never asks this way twice in a row.
-- **Limits said in chat.** Allergies, diet and price caps are read from the message by code and added to every tool call. Allergies last for the whole conversation.
-- **Prices and previews.** Previews and order messages are written by code from server data. A line of the model's text with a price that no tool returned is not shown.
+- **Limits said in chat.** Code reads allergies, diet and price limits from the message and adds them to every tool call. Allergies last for the whole conversation.
+- **Truth.** Previews and order messages are written from server data. A line with a wrong price, or "I added it" when nothing was added, is corrected or cut.
 
-## The web app
+In the web app, chats are on the left, the conversation with its tool calls is in the middle, and the live cart and orders are on the right. Without a language model the page says so, and browsing, checkout and tracking still work.
 
-Chats on the left, the conversation with its tool calls in the middle, and the live cart and orders on the right. On a phone, the two sides open as drawers.
+## Rules the server enforces
 
-- **One address.** Next.js forwards `/api` and `/mcp` to the API, so the session cookie is first-party and no CORS is needed. The API's address is read from `API_URL` when the app is built.
-- **Live.** Genie's reply arrives as a stream. Cart and order changes come over `/api/events`, whoever made them: the page, Genie or another assistant.
-- **Confirming.** The buttons under a preview only send "yes" or "no" as chat messages. The confirmation stays on the server. Checkout without Genie uses the same preview and order routes.
-- **Dish cards** come from tool results, matched to the dishes the reply names. The model cannot write one.
-- **Without a language model**, the page says so. Browsing, cart, checkout and tracking still work.
+- **Allergies and diet** are checked in search, on adding, at preview and again when ordering. A request can make the profile stricter, never looser.
+- **Confirmation ids** are random, belong to one user, work once, expire after 10 minutes, and stop working if the cart, a price or the address changes. The database also refuses an order without one.
+- **Above ₹2,000 or the user's budget,** the first `place_order` returns a second id instead of ordering, so the user is asked again.
+- **Injected text** in restaurant descriptions is removed before any client sees it. No tool accepts an address or an approval flag, so such text has nothing to act on.
+- **ETA** is prep time plus travel: straight-line distance × 1.3 at 25 km/h.
+- `is_open` decides whether a restaurant takes orders. `open_hours` is shown for information.
+- Delivery is free, so the total is what the user pays.
+
+[SECURITY.md](docs/SECURITY.md) lists the attacks tried, the faults found and what is still open.
+
+## Tests
 
 ```bash
-npm run build:web && npm run start:web   # production build on port 3000
-npm run build:web && npm run test:web    # clicks through it in Chrome or Edge; needs port 8787 free
+npm run check                            # types, dataset and all automated tests. Needs npm run db:up
+npm run build:web && npm run test:web    # clicks through the web app in Chrome or Edge
+npm run audit:deps                       # known vulnerabilities in dependencies
 ```
 
-The browser test uses the real API, database and MCP server. Only the language model is scripted.
+The browser test uses the real server and database. Only the language model is scripted.
 
 ## Evaluation
 
@@ -131,28 +240,31 @@ Model `qwen3:4b-q4_K_M`, 2026-12-24, commit `4481134`:
 Every conversation: [docs/eval/qwen3-4b-q4_K_M.md](docs/eval/qwen3-4b-q4_K_M.md)
 <!-- eval:end -->
 
-This was the third full run. The first passed 29 of 40 and the second 36, and none of the three broke an allergen, dietary, budget or confirmation limit. Genie was fixed against these same 40 intents, so expect a lower score on new requests, and some variation between runs. [docs/eval/README.md](docs/eval/README.md) lists every fault, what changed, and one failure in detail.
+This was the third full run. The first passed 29 of 40 and the second 36, and none of the three broke an allergen, dietary, budget or confirmation limit. Genie was fixed against these same 40 intents, so expect a lower score on new requests, and some variation between runs. The security fixes made afterwards changed how Genie reads messages, and the evaluation has not been repeated since. [docs/eval/README.md](docs/eval/README.md) lists every fault, what changed, and one failure in detail.
 
-## Rules the server enforces
+## Deploy
 
-- **Allergies and diet** are checked in search, on adding, at preview and again when ordering. A request can make the profile stricter, never looser.
-- **Confirmation ids** are random, belong to one user, work once, expire after 10 minutes, and stop working if the cart, a price or the address changes. The database also refuses an order without one.
-- **Above ₹2,000 or the user's budget**, the first `place_order` returns a second id instead of ordering, so the user is asked again.
-- **Injected text** in restaurant descriptions is removed before any client sees it. No tool accepts an address or an approval flag, so such text has nothing to act on.
-- **ETA** is prep time plus travel: straight-line distance × 1.3 at 25 km/h.
-- `is_open` decides whether a restaurant takes orders. `open_hours` is shown for information.
-- Delivery is free, so the total is what the user pays.
+The [Dockerfile](Dockerfile) builds one image with everything in it. At each start it updates the database, loads the dataset and serves the site, `/api` and `/mcp` on `PORT`. It fits the smallest free hosts: with 0.1 CPU and 512 MB it used 124 MB, restarted in 16 seconds, and served 15 test users at once.
 
-## Layout
+**On Render and Neon, for free:**
 
+1. On [Neon](https://neon.com), create a Postgres project in Singapore. Copy the **direct** connection string, the one without `-pooler` in the address.
+2. On [Render](https://render.com), choose New, then Blueprint, and pick this repository. It reads [render.yaml](render.yaml).
+3. Enter the connection string as `DATABASE_URL`, and your Gemini key as `LLM_API_KEY`. Render makes the `JWT_SECRET` itself.
+4. When it is live, check it from your computer:
+
+```bash
+npm run smoke -- https://YOUR-APP.onrender.com --chat --limits
 ```
-apps/web             Next.js web app
-apps/api             Express: auth, REST routes, and the process that also serves /mcp
-packages/agent       Genie: reading the message, the turn loop, checks on the model, the model client
-packages/mcp-server  MCP tools and schemas
-packages/core        Commerce rules, guardrails, Prisma schema and migrations
-packages/shared      Dataset schemas and constants
-data/                The official dataset, unmodified
-scripts/             Dataset validation and seeding
-tests/               Run against a real Postgres and real MCP clients
+
+The first line shows the address the server sees for you. It should be your own public address. If it is not, raise `TRUST_PROXY` by one. If the last check fails, lower it by one.
+
+**A free Render service sleeps after 15 minutes without visitors,** and [needs about a minute](https://render.com/docs/free) to wake up. The first request of an automated test can time out. Before an evaluation, open the page first, or use a paid plan.
+
+**With Docker anywhere else:**
+
+```bash
+docker build -t twiggy-genie .
+docker run -p 8787:8787 -e DATABASE_URL=... -e JWT_SECRET=... -e LLM_API_KEY=... \
+  -e LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai -e LLM_MODEL=gemini-3.8-flash twiggy-genie
 ```

@@ -4,9 +4,7 @@
  * SHOTS=<folder> also saves screenshots.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import type { ChatModel, ChatRequest } from "@twiggy/agent";
 import { chromium, type Page } from "playwright-core";
@@ -17,8 +15,8 @@ const { cloneDb } = await import("../support/db.ts");
 const { ScriptedModel } = await import("../support/genie.ts");
 const { start } = await import("../../apps/api/src/index.ts");
 
-const web = fileURLToPath(new URL("../../apps/web/", import.meta.url));
-if (!existsSync(`${web}.next/BUILD_ID`)) throw new Error("Build the web app first: npm run build:web");
+const web = fileURLToPath(new URL("../../apps/web/out/", import.meta.url));
+if (!existsSync(`${web}index.html`)) throw new Error("Build the web app first: npm run build:web");
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
@@ -42,13 +40,9 @@ const model: ChatModel = {
 
 const dropTemplate = await setup();
 const clone = await cloneDb();
-// The built app forwards to this port.
-const config = { port: 8787, databaseUrl: clone.url, jwtSecret: "web-test-secret-web-test-secret-web-test", corsOrigins: [], secureCookies: false, trustProxy: 0, chatTurnsPerHour: 1000, confirmationTtlSeconds: 600, stageSeconds: [8, 3, 3, 3], llm: null };
+const config = { port: 8790, webDir: web, databaseUrl: clone.url, jwtSecret: "web-test-secret-web-test-secret-web-test", corsOrigins: [], secureCookies: false, trustProxy: 0, chatTurnsPerHour: 1000, confirmationTtlSeconds: 600, stageSeconds: [8, 3, 3, 3], llm: null };
 let api = await start(config, model);
-const next = spawn(process.execPath, [createRequire(`${web}package.json`).resolve("next/dist/bin/next"), "start", "-p", "3100"], { cwd: web, stdio: "pipe", env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" } });
-let nextLog = "";
-for (const s of [next.stdout, next.stderr]) s.on("data", (d) => (nextLog += d));
-const url = "http://127.0.0.1:3100";
+const { url } = api;
 const browser = await chromium.launch({ channel: "chrome" }).catch(() => chromium.launch({ channel: "msedge" }));
 const pageErrors: string[] = [];
 let page: Page;
@@ -70,10 +64,6 @@ const noSideScroll = async () => assert.equal(await page.evaluate("document.docu
 
 let failed = false;
 try {
-  for (let i = 0; !(await fetch(url).then((r) => r.ok, () => false)); i++) {
-    if (i > 50) throw new Error(`the web app did not start: ${nextLog}`);
-    await new Promise((ok) => setTimeout(ok, 200));
-  }
   page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(8000);
   page.on("pageerror", (e) => pageErrors.push(String(e)));
@@ -255,6 +245,7 @@ try {
     assert.equal(await page.locator("img[src=x], a[href^=javascript]").count(), 0);
     const { "content-security-policy": policy, "x-frame-options": frame } = (await page.request.get(url)).headers();
     assert.match(policy!, /frame-ancestors 'none'/);
+    assert.doesNotMatch(policy!.match(/script-src[^;]*/)![0], /unsafe/);
     assert.equal(frame, "DENY");
   });
 
@@ -307,7 +298,6 @@ try {
   await shot("failed").catch(() => undefined);
 } finally {
   await browser.close();
-  next.kill();
   await api.stop().catch(() => undefined);
   await clone.drop();
   await dropTemplate();
