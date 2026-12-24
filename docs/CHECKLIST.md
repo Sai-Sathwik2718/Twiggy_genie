@@ -12,7 +12,7 @@ A phase is ticked only after its checks have run and passed.
 - [x] 8. Confirmation and order lifecycle
 - [x] 9. Genie agent (live-tested only with a small local model, qwen3 4B; not yet with Gemini)
 - [x] 10. Web app and streaming (browser-tested with a scripted model; not yet with Gemini)
-- [ ] 11. Evaluation script
+- [x] 11. Evaluation script (three full runs with a small local model, qwen3 4B: 29, 36, then 40 of 40; not yet with Gemini)
 - [ ] 12. Security testing
 - [ ] 13. Documentation and deployment
 - [ ] 14. Final evaluation and publication

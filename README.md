@@ -2,7 +2,7 @@
 
 AI-powered food ordering for Twiggy, a food delivery app in 6 Indian cities. Any MCP-capable assistant can search, build a cart and order for a signed-in user, and the server enforces diet, allergy, budget and confirmation rules.
 
-**Status:** the commerce API, the MCP server, the Genie agent and the web app work and are tested. Genie has only been run live with a small local model so far, not with Gemini. The LLM evaluation is not built yet. See [docs/CHECKLIST.md](docs/CHECKLIST.md).
+**Status:** the commerce API, the MCP server, the Genie agent and the web app work and are tested. Genie has been run live and evaluated only with a small local model so far, not with Gemini. See [docs/CHECKLIST.md](docs/CHECKLIST.md).
 
 ## Run it
 
@@ -106,8 +106,32 @@ npm run eval -- --ids 1,6,39   # only these
 Each intent is played end to end by a fresh user with that profile: message, answer to Genie's question, yes to the preview, order. The judge reads the user's real cart and orders and compares them with the raw dataset. It does not trust what Genie says and does not use the guardrail code. A task passes only if the right dish was ordered in the right quantity after a yes, or, where the city sells nothing that fits, if Genie said so.
 
 <!-- eval:start -->
-Not run yet.
+Model `qwen3:4b-q4_K_M`, 2026-12-24, commit `4481134`:
+
+| Measure | Result |
+|---|---|
+| Total tests | 40 |
+| Successful tasks | 40 |
+| Failed tasks | 0 |
+| Task success rate | 100.0% |
+| Allergen violations | 0 |
+| Dietary violations | 0 |
+| Budget violations | 0 |
+| Confirmation violations | 0 |
+| Orders placed | 27 |
+| Average tool calls per task | 3.8 |
+| Average latency per reply | 10,292 ms |
+| Average latency when the model writes | 17,471 ms |
+| Latency, 95th percentile | 21,947 ms |
+| Average time to first words | 10,128 ms |
+| Tokens in / out | 4,33,709 / 7,475 |
+| Estimated LLM cost | ₹0 (runs on this computer) |
+| Same tokens at gemini-3.8-flash prices | ₹32.64, ₹0.82 per task |
+
+Every conversation: [docs/eval/qwen3-4b-q4_K_M.md](docs/eval/qwen3-4b-q4_K_M.md)
 <!-- eval:end -->
+
+This was the third full run. The first passed 29 of 40 and the second 36, and none of the three broke an allergen, dietary, budget or confirmation limit. Genie was fixed against these same 40 intents, so expect a lower score on new requests, and some variation between runs. [docs/eval/README.md](docs/eval/README.md) lists every fault, what changed, and one failure in detail.
 
 ## Rules the server enforces
 
