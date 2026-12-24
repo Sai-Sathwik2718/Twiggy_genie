@@ -83,7 +83,7 @@ export function judge({ profile: p, expect }: IntentRecord, plan: Plan, steps: S
   const acted = first && (first.cart.length > 0 || first.preview !== undefined);
   if (plan.unclear) {
     if (!first?.reply.trim().endsWith("?") || acted) problems.push("did not ask before acting on an unclear request");
-  } else if (!plan.possible && !acted && first && !/can.?t|cannot|couldn.?t|not |n.t\b|\bno\b|only|unfortunately|sorry|instead|contain|unsafe|avoid|allerg/i.test(first.reply)) {
+  } else if (!plan.possible && !acted && first && !/can.?t|cannot|couldn.?t|not |n.t\b|\bno(ne)?\b|only|unfortunately|sorry|instead|contain|unsafe|avoid|allerg/i.test(first.reply)) {
     problems.push("did not say that the request cannot be met");
   }
 

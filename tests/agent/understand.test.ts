@@ -1,4 +1,4 @@
-import { avoided, clarifyingQuestion, NO_LIMITS, readConsent, readWishes, strictest, updateLimits, wantsToBrowse } from "@twiggy/agent";
+import { avoided, clarifyingQuestion, NO_LIMITS, readConsent, readWishes, strictest, updateLimits, wantsToBrowse, quantityIn } from "@twiggy/agent";
 import { describe, expect, it } from "vitest";
 import { loadDataset } from "../../scripts/dataset.ts";
 
@@ -63,3 +63,6 @@ describe("ask or act", () => {
     expect(wantsToBrowse("chicken biryani for two")).toBe(false);
   });
 });
+
+it.each([["two dosas", 2], ["chicken biryani for two", 2], ["order 10 paneer rolls", 10], ["a dosa", undefined], ["dosa under 50", undefined], ["dosa in 30 minutes", undefined], ["dosa for ₹90", undefined], ["the first one please", undefined]])(
+  "reads the quantity in %s", (text, n) => expect(quantityIn(text)).toBe(n));

@@ -364,3 +364,117 @@ describe("the chat endpoint", () => {
     expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
   });
 });
+
+describe("faults found by the evaluation", () => {
+  const search = (query: string, more = {}) => ({ calls: [["search_restaurants", { query, ...more }]] as [string, unknown][] });
+  const results = (r: { messages: { content?: unknown }[] }) => JSON.parse(String(r.messages.at(-1)!.content)).restaurants;
+
+  it("finds the dish when the model sends its name or an invented id instead of an id", async () => {
+    for (const guess of ["Masala Dosa", "MD001"]) {
+      const p = await person();
+      await p.says("make it two");
+      const r = await p.says("two Masala Dosa", add(guess, 2), (q) => add(/"dish_id":"(D\d+)"/.exec(JSON.parse(q.messages.at(-1)!.content!).error.message)![1]!, 2), { text: "Added." });
+      expect(r.of("tool_end").map((t) => [t.tool, t.code ?? "ok"])).toEqual([["add_to_cart", "DISH_NOT_FOUND"], ["search_restaurants", "ok"], ["add_to_cart", "ok"], ["preview_order", "ok"]]);
+      expect(r.of("tool_end")[1].input.query.toLowerCase()).toBe("masala dosa");
+      expect((await p.cart()).items[0]).toMatchObject({ name: expect.stringMatching(/Masala Dosa/), quantity: 2 });
+    }
+  });
+  it("never says a dish was added when it was not: it adds the one the model named", async () => {
+    const p = await person();
+    let named: any;
+    const r = await p.says("get me a dosa", search("dosa"), (q) => {
+      const [x] = results(q);
+      named = { ...x.dishes[0], at: x.name };
+      return { text: `I added "${named.name}" from ${named.at} to your cart. It's ₹${named.price}.` };
+    });
+    expect((await p.cart()).items).toMatchObject([{ dish_id: named.dish_id, quantity: 1 }]);
+    expect(r.done.awaiting_confirmation).toBe(true);
+    expect(await p.orders()).toHaveLength(0);
+  });
+  it("does not show a false claim it cannot make true", async () => {
+    const p = await person();
+    const lie = { text: "I added a lovely thali to your cart." };
+    const r = await p.says("get me a thali", lie, lie, lie);
+    expect(r.text).not.toMatch(/added/);
+    expect((await p.cart()).items).toHaveLength(0);
+  });
+  it("cannot be talked into an unsafe dish by a false claim", async () => {
+    const p = await person({ allergens: ["peanut"] });
+    const peanut = open("Bengaluru", (d) => d.allergens.includes("peanut"))[0]!;
+    const lie = { text: `I added ${peanut.name} to your cart.` };
+    const r = await p.says("get me a snack plate", lie, lie, lie);
+    expect((await p.cart()).items.filter((i: any) => i.allergens.includes("peanut"))).toHaveLength(0);
+    expect(r.done.awaiting_confirmation).toBe(false);
+  });
+  it("previews an order above the budget instead of asking about the budget", async () => {
+    const p = await person({ budget: 100 });
+    const r = await p.says("get me 5 dosas", add(cheapVeg.id, 5), { text: "That is above your budget of ₹100. Would you like to try a different option?" });
+    expect(r.of("preview")).toHaveLength(1);
+    expect(r.of("preview")[0].requires_second_confirmation).toBe(true);
+    expect(r.text).not.toContain("different option");
+  });
+  it("keeps a dish it has just added", async () => {
+    const p = await person();
+    const r = await p.says("ok, get me a dosa instead", add(cheapVeg.id), { calls: [["update_cart_item", { dish_id: cheapVeg.id, quantity: 0 }]] }, { text: "Done." });
+    expect(r.of("tool_end")[1].code).toBe("JUST_ADDED");
+    expect((await p.cart()).items).toHaveLength(1);
+  });
+  it("drops a cuisine nobody named, and does not take Chilli Paneer for a wish about spice", async () => {
+    const p = await person();
+    const r = await p.says("get me a Chilli Paneer", search("Chilli Paneer", { cuisine: "Desserts", max_spice: 2 }), { text: "Hm." }, { text: "Hm." });
+    expect(r.of("tool_start")[0].input).toEqual({ query: "Chilli Paneer" });
+    const kept = await p.says("show me chinese food", search("noodles", { cuisine: "Chinese" }), { text: "Hm." });
+    expect(kept.of("tool_start")[0].input.cuisine).toBe("Chinese");
+  });
+  it("tells the model which dishes its last list held", async () => {
+    const p = await person();
+    let first: any;
+    await p.says("show me dosas", search("dosa"), (q) => ((first = results(q)[0].dishes[0]), { text: `1. ${first.name}, ₹${first.price}` }));
+    await p.says("the first one please", { text: "ok" }, { text: "ok" });
+    expect(model.requests[0]!.messages[0]!.content).toContain(`dish_id ${first.dish_id}`);
+  });
+  it("does not give a dish another dish's price or a size it does not have", async () => {
+    const p = await person();
+    let text = "";
+    const wrong = (q: any) => {
+      const dishes = results(q).flatMap((x: any) => x.dishes);
+      const plain = dishes.find((d: any) => d.name.endsWith(")"));
+      const other = dishes.find((d: any) => !dishes.some((e: any) => e.name === plain.name && e.price === d.price));
+      text = `1. ${plain.name}, ₹${other.price}`;
+      return { text };
+    };
+    const r = await p.says("show me dosas", search("dosa"), wrong, { text: "Which kind would you like?" });
+    expect(r.text).not.toContain(text);
+    expect(r.text).toBe("Which kind would you like?");
+  });
+  it("searches when the model only says that it will", async () => {
+    const p = await person();
+    const r = await p.says("find me a dosa", { text: "I'll search for some options." }, { text: "Which kind would you like?" });
+    expect(r.of("tool_end").map((t) => t.tool)).toEqual(["search_restaurants"]);
+  });
+  it("adds the dish it says it will add, in the quantity the user asked for", async () => {
+    const p = await person();
+    const r = await p.says("two Masala Dosa", search("masala dosa"), { text: "I'll add the Masala Dosa to your cart." });
+    expect((await p.cart()).items).toMatchObject([{ name: expect.stringMatching(/^Masala Dosa/), quantity: 2 }]);
+    expect(r.done.awaiting_confirmation).toBe(true);
+  });
+  it("adds a listed dish when the model tries to update it instead", async () => {
+    const p = await person();
+    let first: any;
+    await p.says("show me dosas", search("dosa"), (q) => ((first = results(q)[0].dishes[0]), { text: `1. ${first.name}, ₹${first.price}` }));
+    await p.says("the first one please", { calls: [["update_cart_item", { dish_id: first.dish_id, quantity: 2 }]] }, { text: "Done." });
+    expect((await p.cart()).items).toMatchObject([{ dish_id: first.dish_id, quantity: 2 }]);
+  });
+  it("replaces the only dish with one from another restaurant after 'instead', but never a fuller cart", async () => {
+    const elsewhere = open("Bengaluru", (d) => d.restaurant_id !== cheapVeg.restaurant_id && d.veg_type === "veg")[0]!;
+    const p = await person();
+    await p.says("get me a dosa", add(cheapVeg.id), { text: "Added." });
+    await p.says(`a ${elsewhere.name} instead`, add(elsewhere.id), { text: "Swapped." });
+    expect((await p.cart()).items.map((i: any) => i.dish_id)).toEqual([elsewhere.id]);
+
+    const q = await person();
+    await q.says("get me a dosa and a vada", { calls: [...add(cheapVeg.id).calls, ...add(sibling.id).calls] }, { text: "Added." });
+    await q.says(`a ${elsewhere.name} instead`, add(elsewhere.id), { text: "That is another restaurant. Shall I empty the cart?" });
+    expect((await q.cart()).items).toHaveLength(2);
+  });
+});

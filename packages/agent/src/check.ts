@@ -19,9 +19,38 @@ export function knownNumbers(messages: Message[]): Set<number> {
 export const inventedPrices = (text: string, known: Set<number>) =>
   [...text.matchAll(PRICE)].map((m) => toNumber((m[1] ?? m[2])!)).filter((n) => !known.has(n));
 
+export interface SeenDish { name: string; price: number }
+const SIZE = /^ \((Regular|Large|Special|Combo)\)/i;
+/** A line that gives a seen dish a price it does not have, or a size nobody sells: the number is real, but it belongs to something else. */
+export function misquoted(text: string, seen: readonly SeenDish[]): boolean {
+  const names = [...new Set(seen.map((d) => d.name))].sort((a, b) => b.length - a.length);
+  return text.replaceAll("*", "").split("\n").some((line) => {
+    const prices = [...line.matchAll(PRICE)].map((m) => toNumber((m[1] ?? m[2])!));
+    if (!prices.length || /\btotal/i.test(line)) return false;
+    let rest = line;
+    const found: { name: string; after: string }[] = [];
+    for (const name of names) {
+      const at = rest.toLowerCase().indexOf(name.toLowerCase());
+      if (at < 0) continue;
+      found.push({ name, after: rest.slice(at + name.length) });
+      rest = rest.slice(0, at) + "#".repeat(name.length) + rest.slice(at + name.length);
+    }
+    if (found.some((f) => SIZE.test(f.after))) return true;
+    // With several dishes in one line it is unclear which price belongs to which.
+    if (found.length !== 1) return false;
+    const counts = [1, ...[...line.replace(PRICE, "").matchAll(/\d+/g)].map((m) => Number(m[0]))];
+    return !seen.some((d) => d.name === found[0]!.name && prices.some((p) => counts.some((n) => d.price * n === p)));
+  });
+}
+const CLAIM = /\b(?:i(?:'ve| have)?(?: just)? added|(?:has|have) been added|is now in your cart|your cart now has)\b/i;
+/** Says that the cart changed. True only if it did. */
+export const claimsAdded = (text: string) => CLAIM.test(text.replaceAll("’", "'"));
+/** Announces adding a dish instead of doing it. */
+export const plansToAdd = (text: string) => /\b(?:i'll|i will|let me|i'm going to)(?: now| go ahead and)? add\b/i.test(text.replaceAll("’", "'"));
+
 export type Look = { found: boolean; askWhich: boolean };
-export interface Draft { text: string; trace: TraceEntry[]; looks: Look[]; cartChanged: boolean; wantsAction: boolean; /** Dishes were added for a swap, but the old one is still there. */ halfSwap: boolean; known: Set<number> }
-export type Problem = "invented" | "half_swap" | "gave_up" | "no_action" | "promise";
+export interface Draft { text: string; trace: TraceEntry[]; looks: Look[]; cartChanged: boolean; wantsAction: boolean; /** Dishes were added for a swap, but the old one is still there. */ halfSwap: boolean; known: Set<number>; seen: readonly SeenDish[] }
+export type Problem = "invented" | "half_swap" | "gave_up" | "no_action" | "promise" | "false_claim";
 
 const PROMISE = /\b(let me|i'?ll|i will|i'?m going to|i am going to)\b(?! know)/i;
 /** Refusals that need the user's decision, so stopping to ask is right. */
@@ -34,16 +63,17 @@ export function findProblems(d: Draft): Problem[] {
   const waiting = d.trace.some((t) => t.code && NEEDS_USER.has(t.code));
   if (!d.cartChanged && first && !first.found && !first.askWhich && d.looks.length === 1) out.push("gave_up");
   if (d.halfSwap) out.push("half_swap");
-  if (inventedPrices(d.text, d.known).length) out.push("invented");
+  if (!d.cartChanged && claimsAdded(d.text)) out.push("false_claim");
+  if (inventedPrices(d.text, d.known).length || misquoted(d.text, d.seen)) out.push("invented");
   if (!d.cartChanged && d.wantsAction && first?.found && !waiting) out.push("no_action");
   if (!d.cartChanged && PROMISE.test(d.text) && !d.text.trim().endsWith("?")) out.push("promise");
   return out;
 }
 
 /** What is left of a reply that still has invented prices after a correction: the text before the first one, without a dangling "here are some options:". */
-export function keepTrusted(text: string, known: Set<number>): { text: string; cut: boolean } {
+export function keepTrusted(text: string, known: Set<number>, seen: readonly SeenDish[] = [], cartChanged = true): { text: string; cut: boolean } {
   const lines = text.split("\n");
-  const bad = lines.findIndex((line) => inventedPrices(line, known).length > 0);
+  const bad = lines.findIndex((line) => inventedPrices(line, known).length > 0 || misquoted(line, seen) || (!cartChanged && claimsAdded(line)));
   if (bad < 0) return { text: text.trim(), cut: false };
   const kept = lines.slice(0, bad).join("\n").trim().split(/(?<=[.!?])\s+|\n+/);
   while (kept.length && /:\W*$/.test(kept.at(-1)!)) kept.pop();
@@ -52,7 +82,8 @@ export function keepTrusted(text: string, known: Set<number>): { text: string; c
 
 /** Sent back to the model, once per kind of problem. */
 export const CORRECTIONS: Record<Problem, string> = {
-  invented: "Your reply had prices that are in no tool result. Use only dishes, restaurants and prices from tool results. Search now if you need some, then answer again.",
+  false_claim: "You said that you added a dish, but the cart has not changed. If the user wants it, call add_to_cart with its dish_id now. Otherwise do not say so.",
+  invented: "Your reply had a dish name or price that is in no tool result. Use only dishes, restaurants and prices from tool results. Search now if you need some, then answer again.",
   half_swap: "You added the replacement, but the old dish is still in the cart. Set the old one to quantity 0 now.",
   gave_up: "That search found nothing, so Twiggy searched again without the dish name. The results are in the next message. Tell the user in your own words why they can't have what they asked for, and suggest one or two dishes from those results, or search for something closer first. Add nothing to the cart.",
   no_action: "The user asked you to do this, not to list options. If a result is what they asked for, add the best one to the cart now, or make the change they asked for. If none is, say so in one sentence.",

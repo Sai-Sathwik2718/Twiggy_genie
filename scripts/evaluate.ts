@@ -42,6 +42,19 @@ const dropTemplate = await setup();
 const clone = await cloneDb();
 const server = await start({ ...config, port: 0, databaseUrl: clone.url });
 const results: Result[] = [];
+const local = /^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(config.llm.baseUrl);
+// Read before the first intent, so that it names the code that ran.
+const commit = git("rev-parse", "--short", "HEAD") + (git("status", "--porcelain", "--", "apps", "packages", "scripts") ? " with local changes" : "");
+mkdirSync(new URL(".data/", root), { recursive: true });
+/** Written after every intent, so that an interrupted run can still be read. */
+function report() {
+  results.sort((a, b) => a.intent.id - b.intent.id);
+  const run: Run = { model, local, at: new Date(), seconds: (Date.now() - began) / 1000, commit };
+  const summary = summarize(results, run);
+  const details = markdownDetails(results, summary, run);
+  writeFileSync(new URL(".data/eval-last.md", root), details);
+  return { run, summary, details };
+}
 let failure: unknown;
 try {
   const queue = [...intents];
@@ -50,6 +63,7 @@ try {
     for (let intent = queue.shift(); intent; intent = queue.shift()) {
       const r = await runIntent(server.url, intent);
       results.push(r);
+      report();
       console.log(`${r.success ? "pass" : "FAIL"}  ${String(intent.id).padStart(2)}  ${intent.text} (${intent.profile.city})  ${Math.round(r.steps.reduce((n, s) => n + s.ms, 0) / 1000)} s${r.problems.map((p) => `\n          ${p}`).join("")}`);
       down = r.steps.some((s) => s.reply.includes(MODEL_DOWN)) ? down + 1 : 0;
       if (down >= 3) throw new Error("The language model failed in three tasks in a row, so the run was stopped. Nothing was saved.");
@@ -64,14 +78,8 @@ try {
 }
 if (failure) throw failure;
 
-results.sort((a, b) => a.intent.id - b.intent.id);
-const changed = git("status", "--porcelain", "--", "apps", "packages", "scripts") !== "";
-const run: Run = { model, local: /^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(config.llm.baseUrl), at: new Date(), seconds: (Date.now() - began) / 1000, commit: git("rev-parse", "--short", "HEAD") + (changed ? " with local changes" : "") };
-const summary = summarize(results, run);
+const { run, summary, details } = report();
 console.log(`\n${printReport(summary, run)}`);
-const details = markdownDetails(results, summary, run);
-mkdirSync(new URL(".data/", root), { recursive: true });
-writeFileSync(new URL(".data/eval-last.md", root), details);
 console.log("Every conversation: .data/eval-last.md");
 if (args.save) {
   mkdirSync(new URL("docs/eval/", root), { recursive: true });

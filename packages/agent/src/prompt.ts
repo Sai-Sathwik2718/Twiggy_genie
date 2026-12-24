@@ -1,4 +1,5 @@
 import type { Diet } from "@twiggy/core";
+import type { DishCard } from "./cards.ts";
 import { avoided, type Limits } from "./understand.ts";
 
 export interface Profile { name: string; diet: Diet; allergens: string[]; city: string; budget: number | null }
@@ -15,6 +16,7 @@ How to work
 - To swap a dish: read the menu of the restaurant in the cart, pick a replacement, add it with the same quantity, then set the old dish to quantity 0. "Less spicy" means a lower spice number than the old dish.
 - "My usual" or "same as last time": track_order without an id shows their latest order.
 - One order comes from one restaurant.
+- The profile budget and ₹2,000 are not limits. Never refuse or ask because of them: Twiggy warns the user and asks twice.
 
 Never
 - Never offer or add a dish listed as unsafe_for_user. If what they asked for is unsafe or not sold in their city, say why in one sentence, suggest one or two safe dishes you found with a tool, and add nothing until they choose.
@@ -23,7 +25,7 @@ Never
 
 Style: warm, plain and short, at most 3 sentences plus any list. Reply in the user's language, including Hinglish. No dish or restaurant ids.`;
 
-export function systemPrompt(user: Profile, limits: Limits, cart: string, turn: { browse: boolean; act: boolean; asked: boolean }): string {
+export function systemPrompt(user: Profile, limits: Limits, cart: string, turn: { browse: boolean; act: boolean; asked: boolean; offered: DishCard[] }): string {
   const avoid = [...new Set([...user.allergens, ...avoided(limits)])];
   return [
     RULES, "",
@@ -31,6 +33,7 @@ export function systemPrompt(user: Profile, limits: Limits, cart: string, turn: 
     ...(limits.maxTotal ? [`For this order they said the total must stay within ₹${limits.maxTotal}.`] : []),
     ...(limits.maxPrice ? [`They said each dish must cost at most ₹${limits.maxPrice}.`] : []),
     `Cart now: ${cart}`,
+    turn.offered.length ? `Your last list: ${turn.offered.map((d, i) => `${i + 1}. ${d.name} at ${d.restaurant}, ₹${d.price}, dish_id ${d.dish_id}`).join("; ")}.` : "",
     turn.browse ? "This message asks to see options: list them and add nothing." : "",
     turn.act ? "This message asks you to act: choose the best match yourself and change the cart now. Do not list options." : "",
     turn.asked ? "You already asked a clarifying question. Do not ask another: choose something sensible and act." : "",

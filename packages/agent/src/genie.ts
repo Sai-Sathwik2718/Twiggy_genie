@@ -1,12 +1,12 @@
 import type { OrderPreview } from "@twiggy/core";
-import { asCorrection, asResults, findProblems, inventedPrices, keepTrusted, knownNumbers, withoutDrafts, type Look, type Problem } from "./check.ts";
+import { asCorrection, asResults, claimsAdded, findProblems, inventedPrices, keepTrusted, plansToAdd, knownNumbers, misquoted, withoutDrafts, type Look, type Problem } from "./check.ts";
 import { cardsFor, dishesIn, type DishCard } from "./cards.ts";
 import { ModelError, type ChatModel, type Message, type ToolCall, type Usage } from "./model.ts";
 import { systemPrompt, type Profile } from "./prompt.ts";
 import { GAVE_UP, MODEL_DOWN, NO_ALTERNATIVE, previewNotes, sayNotOrdered, sayPlaced, sayPreview, saySecondQuestion, shortenPreview, withoutPreviewCopy } from "./say.ts";
 import { resultForModel, summarize, toolsForModel, type ToolResult, type Twiggy } from "./twiggy.ts";
 import {
-  agreesToReplaceCart, asksToCancel, avoided, clarifyingQuestion, dropUnasked, NO_LIMITS, readConsent, readWishes, strictest, updateLimits, wantsAction, wantsSwap, wantsToBrowse, type Limits,
+  agreesToReplaceCart, asksToCancel, avoided, clarifyingQuestion, dropUnasked, foodWords, quantityIn, NO_LIMITS, readConsent, readWishes, strictest, updateLimits, wantsAction, wantsSwap, wantsToBrowse, type Limits,
 } from "./understand.ts";
 
 export interface TraceEntry { id: string; tool: string; input: Record<string, unknown>; ok: boolean; summary: string; code?: string; ms: number }
@@ -49,7 +49,7 @@ const MAX_CALLS = 16;
 const QUESTION = /\?\W*$/;
 const CLAIMS_ORDERED = /\benjoy your (meal|food|order)|\border (has been |is |was |is now )?(placed|confirmed)\b|\b(placed|confirmed) (your|the) order\b/i;
 /** Questions that the preview already asks. Two questions with one "yes" would be ambiguous. */
-const CHECKOUT_QUESTION = /order|place|confirm|check ?out|proceed|anything else|something else|go ahead|look(s)? good|sound(s)? good|happy with/i;
+const CHECKOUT_QUESTION = /order|place|confirm|check ?out|proceed|anything else|something else|budget|different (dish|option|one)|adjust|go ahead|look(s)? good|sound(s)? good|happy with/i;
 
 /** Runs one user message to a finished reply and returns the updated conversation. */
 export async function runTurn(input: TurnInput): Promise<{ conversation: Conversation; stats: TurnStats }> {
@@ -67,6 +67,7 @@ class TurnRun {
   cards: DishCard[] = [];
   shownPreview: ShownPreview | undefined;
   orderId: string | undefined;
+  /** Dishes seen in results and earlier lists. What a reply says about one of them can be checked. */
   private readonly dishes: DishCard[] = [];
   readonly state: State;
   private readonly t: TurnInput;
@@ -79,10 +80,11 @@ class TurnRun {
   /** Searches and menus read this turn, in order. */
   private readonly looks: Look[] = [];
   private readonly wantsAction: boolean;
-  private readonly swap: boolean;
+  private swap: boolean;
   /** The old dish of a swap is out of the cart. */
   private removed = false;
   private cartRestaurant: string | undefined;
+  private cartDishes = 0;
 
   constructor(input: TurnInput) {
     this.t = input;
@@ -141,6 +143,11 @@ class TurnRun {
     const cart = await twiggy.call("view_cart", {});
     if (!cart.ok) throw new Error(`view_cart failed: ${cart.error.message}`);
     this.cartRestaurant = cart.data.restaurant?.name;
+    this.cartDishes = cart.data.items.length;
+    // "Get me a dosa instead" after nothing was added is a plain request.
+    if (!cart.data.items.length) this.swap = false;
+    const offered = conversation.turns.findLast((x) => x.cards)?.cards ?? [];
+    this.dishes.push(...conversation.turns.flatMap((x) => x.cards ?? []));
     const question = clarifyingQuestion(message, { cartEmpty: !cart.data.items.length, offered: before.offered, asked: before.asked });
     if (question) {
       this.state.asked = true;
@@ -148,7 +155,7 @@ class TurnRun {
       return this.said;
     }
 
-    const system = systemPrompt(user, this.state.limits, cart.data.items.length ? resultForModel("view_cart", cart) : "empty", { browse: wantsToBrowse(message), act: this.wantsAction, asked: before.asked });
+    const system = systemPrompt(user, this.state.limits, cart.data.items.length ? resultForModel("view_cart", cart) : "empty", { browse: wantsToBrowse(message), act: this.wantsAction, asked: before.asked, offered });
     try {
       await this.think(system);
     } catch (err) {
@@ -221,8 +228,8 @@ class TurnRun {
       let text = "";
       const show = (upTo: number) => {
         const part = text.slice(shown, upTo);
-        // A line with a made-up price is never shown, and neither is anything after it.
-        if (hold || !part || inventedPrices(part, known).length) return;
+        // A line with a made-up price or a false "I added it" is never shown, and neither is anything after it.
+        if (hold || !part || inventedPrices(part, known).length || misquoted(part, this.dishes) || claimsAdded(part)) return;
         if (shown === 0 && this.said) this.say("\n\n");
         this.say(part);
         shown = upTo;
@@ -241,20 +248,21 @@ class TurnRun {
       this.usage.completion_tokens += reply.usage.completion_tokens;
 
       if (!reply.toolCalls.length) {
+        if (!this.cartChanged && this.wantsAction && (claimsAdded(text) || plansToAdd(text))) await this.makeTrue(text);
         const empty = !text.trim() && !this.cartChanged;
-        const found = findProblems({ text, trace: this.trace, looks: this.looks, cartChanged: this.cartChanged, wantsAction: this.wantsAction, halfSwap: this.swap && this.added.size > 0 && !this.removed, known });
+        const found = findProblems({ text, trace: this.trace, looks: this.looks, cartChanged: this.cartChanged, wantsAction: this.wantsAction, halfSwap: this.swap && this.added.size > 0 && !this.removed, known, seen: this.dishes });
         const problem = (empty && !found.length ? (["promise"] as const) : found).find((p) => !corrected.has(p));
         if (problem && round < MAX_ROUNDS - 1) {
           corrected.add(problem);
           this.log.push({ role: "assistant", content: text || "(no reply)" }, { role: "user", content: asCorrection(problem) });
-          if (problem === "gave_up") {
-            const seen: Message = { role: "user", content: asResults(await this.searchWider()) };
+          if (problem === "gave_up" || (problem === "promise" && !this.looks.length)) {
+            const seen: Message = { role: "user", content: asResults(problem === "gave_up" ? await this.searchWider() : await this.searchFor(foodWords(message))) };
             this.log.push(seen);
             for (const n of knownNumbers([seen])) known.add(n);
           }
           continue;
         }
-        const rest = keepTrusted(text.slice(shown), known);
+        const rest = keepTrusted(this.unsaid(text.slice(shown)), known, this.dishes, this.cartChanged);
         return this.finish(rest.cut && !this.cartChanged ? `${rest.text} ${NO_ALTERNATIVE}`.trim() : rest.text, text, shown > 0);
       }
       show(text.length);
@@ -312,12 +320,28 @@ class TurnRun {
     const recent = [...conversation.turns.slice(-2).map((x) => x.user), message].join(" ");
     return { ...readWishes(message), ...dropUnasked(args, recent), ...(Number.isFinite(cap) && { max_price: cap }) };
   }
-  /** After an empty search: anything that fits the user, or for a swap, anything from the same restaurant. */
-  private async searchWider(): Promise<string> {
-    const query = this.swap ? this.cartRestaurant : undefined;
+  /** Leaves out lines the user has already read, which a corrected draft often repeats. */
+  private unsaid = (text: string) => text.split("\n").filter((l) => l.trim().length < 20 || !this.said.includes(l.trim())).join("\n");
+
+  /**
+   * The model says it added a dish, or will, but never called the tool. When it named exactly one dish it had
+   * seen, code adds it, under the same checks as any other call. The user still has to say yes.
+   */
+  private async makeTrue(text: string) {
+    const claim = text.split(/\n|(?<=[.!?])\s+(?=[A-Z])/).filter((s) => claimsAdded(s) || plansToAdd(s)).join(" ");
+    const [dish, ...others] = cardsFor(claim, this.dishes);
+    if (!dish || others.length) return;
+    const quantity = Number(/\b(\d{1,2})\s*(?:x|×|portions?|plates?|pieces?|servings?)\b/i.exec(claim)?.[1] ?? quantityIn(this.t.message) ?? 1);
+    await this.modelCall({ id: `code_${this.trace.length}`, type: "function", function: { name: "add_to_cart", arguments: JSON.stringify({ dish_id: dish.dish_id, quantity }) } });
+  }
+  private async searchFor(query: string): Promise<string> {
     const r = await this.call("search_restaurants", this.searchLimits(this.withLimits(query ? { query } : {})));
     if (r.ok) this.looks.push({ found: r.data.restaurants.length > 0, askWhich: false });
     return resultForModel("search_restaurants", r);
+  }
+  /** After an empty search: anything that fits the user, or for a swap, anything from the same restaurant. */
+  private async searchWider(): Promise<string> {
+    return this.searchFor((this.swap && this.cartRestaurant) || "");
   }
 
   /** Applies the user's stated limits and this module's own rules to a call the model asked for. */
@@ -350,17 +374,31 @@ class TurnRun {
       if (args.replace_cart && !agreesToReplaceCart(message)) delete args.replace_cart; // the server then answers DIFFERENT_RESTAURANT, which tells the model to ask
       const key = `${args.dish_id}|${args.quantity ?? 1}`;
       if (this.added.has(key)) return refuse("ALREADY_ADDED", "You already added this in this turn. To change the quantity, use update_cart_item.", args);
-      const r = await this.call(name, args, call.id);
+      let r = await this.call(name, args, call.id);
+      if (!r.ok && r.error.code === "DIFFERENT_RESTAURANT" && this.swap && this.cartDishes === 1 && !this.added.size) {
+        // "X instead" about the only dish in the cart already says that the old one can go.
+        args.replace_cart = true;
+        r = await this.call(name, args);
+      }
       if (r.ok) {
         this.added.add(key);
         if (args.replace_cart) this.removed = true;
+      } else if (r.error.code === "DISH_NOT_FOUND" || (r.error.code === "OUT_OF_DELIVERY_AREA" && !this.dishes.some((d) => d.dish_id === args.dish_id))) {
+        // Models often put a dish's name, or an id they made up, where the id belongs.
+        const guess = String(args.dish_id);
+        const matches = await this.searchFor(/^[a-z]{3,}( [a-z()]+)*$/i.test(guess) ? guess : foodWords(message));
+        return refusal("DISH_NOT_FOUND", `"${guess}" is not the dish they asked for. Twiggy searched for it: ${matches} Add the best match by its dish_id.`);
       }
       return this.cartResult(r);
     }
     if (name === "update_cart_item") {
       // Otherwise a swap that finds no replacement would leave the user without the dish they had.
       if (this.swap && args.quantity === 0 && !this.added.size) return refuse("ADD_REPLACEMENT_FIRST", "This is a swap. Find a replacement and add it first, then remove the old dish. If there is none, keep the cart and tell the user.", args);
+      if (args.quantity === 0 && [...this.added].some((k) => k.startsWith(`${args.dish_id}|`))) return refuse("JUST_ADDED", "You added this dish in this turn because the user asked for it. Keep it.", args);
       const r = await this.call(name, args, call.id);
+      // The model mixed up the two tools: the user picked a dish from the list that is not in the cart yet.
+      if (!r.ok && r.error.code === "NOT_IN_CART" && this.wantsAction && Number(args.quantity) > 0 && this.dishes.some((d) => d.dish_id === args.dish_id))
+        return this.modelCall({ ...call, id: `${call.id}_add`, function: { name: "add_to_cart", arguments: JSON.stringify({ dish_id: args.dish_id, quantity: args.quantity }) } });
       if (r.ok && args.quantity === 0) this.removed = true;
       return this.cartResult(r);
     }
