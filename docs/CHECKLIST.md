@@ -10,7 +10,7 @@ A phase is ticked only after its checks have run and passed.
 - [x] 6. Guardrail service
 - [x] 7. MCP server
 - [x] 8. Confirmation and order lifecycle
-- [ ] 9. Genie agent
+- [x] 9. Genie agent (live-tested only with a small local model, qwen3 4B; not yet with Gemini)
 - [ ] 10. Web app and streaming
 - [ ] 11. Evaluation script
 - [ ] 12. Security testing
@@ -21,4 +21,6 @@ Found along the way:
 
 - No city sells everything. Biryani exists only in Mumbai, Hyderabad and Chennai; desserts only in Bengaluru, Delhi and Pune. Intents 5, 15, 20, 29 and 34 ask for something their city does not sell.
 - Intent 6 names a restaurant that does not exist.
+- A small live model showed problems that scripted tests had not. Each is now handled in code and tested: it listed options instead of ordering, invented restaurants and prices, gave up after one empty search, added filters nobody asked for, and emptied the cart during a swap it could not finish.
+- A test caught `confirmation_id` reaching the model's history after `preview_order`. It could not have ordered with it, but it is now removed.
 - One full test run failed with "Vitest failed to find the runner" before any test started. It has not happened again and the cause is unknown.

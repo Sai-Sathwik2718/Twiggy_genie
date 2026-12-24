@@ -1,3 +1,5 @@
+import type { LlmConfig } from "@twiggy/agent";
+
 const number = (name: string, fallback: number) => {
   const raw = process.env[name];
   if (!raw) return fallback;
@@ -15,6 +17,16 @@ export interface Config {
   secureCookies: boolean;
   confirmationTtlSeconds: number;
   stageSeconds: number[];
+  /** Null switches Genie off. Everything else still works. */
+  llm: LlmConfig | null;
+}
+
+function loadLlm(): LlmConfig | null {
+  const { LLM_BASE_URL: baseUrl = "", LLM_MODEL: model = "", LLM_API_KEY: apiKey = "" } = process.env;
+  // A model on this machine, such as Ollama, needs no key.
+  const local = /^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(baseUrl);
+  if (!baseUrl || !model || (!apiKey && !local)) return null;
+  return { baseUrl, model, apiKey, reasoningEffort: process.env.LLM_REASONING_EFFORT || undefined };
 }
 
 export function loadConfig(): Config {
@@ -24,7 +36,7 @@ export function loadConfig(): Config {
   const stageSeconds = (process.env.ORDER_STAGE_SECONDS || "20,40,60,80").split(",").map(Number);
   if (stageSeconds.length !== 4 || stageSeconds.some((s) => !(s > 0))) throw new Error("ORDER_STAGE_SECONDS must be four positive numbers, such as 20,40,60,80");
   return {
-    port: number("PORT", 8787), databaseUrl: DATABASE_URL, jwtSecret: JWT_SECRET, stageSeconds,
+    port: number("PORT", 8787), llm: loadLlm(), databaseUrl: DATABASE_URL, jwtSecret: JWT_SECRET, stageSeconds,
     corsOrigins: (process.env.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     secureCookies: process.env.NODE_ENV === "production", confirmationTtlSeconds: number("CONFIRMATION_TTL_SECONDS", 600),
   };

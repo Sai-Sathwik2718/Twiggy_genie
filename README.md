@@ -2,7 +2,7 @@
 
 AI-powered food ordering for Twiggy, a food delivery app in 6 Indian cities. Any MCP-capable assistant can search, build a cart and order for a signed-in user, and the server enforces diet, allergy, budget and confirmation rules.
 
-**Status:** the commerce API and the MCP server work and are tested. Genie (the web agent), the web app and the LLM evaluation are not built yet. See [docs/CHECKLIST.md](docs/CHECKLIST.md).
+**Status:** the commerce API, the MCP server and the Genie agent (`POST /api/chat`) work and are tested. The web app and the LLM evaluation are not built yet. See [docs/CHECKLIST.md](docs/CHECKLIST.md).
 
 ## Run it
 
@@ -58,6 +58,24 @@ Cursor (`.cursor/mcp.json`):
 | `track_order` | Status and history |
 | `cancel_order` | Cancels until the kitchen starts preparing |
 
+## Genie, the web agent
+
+Set `LLM_API_KEY` in `.env`. The default model is Gemini; any OpenAI-compatible endpoint with tool calling works through `LLM_BASE_URL` and `LLM_MODEL`. Without a key, everything except Genie still runs.
+
+```bash
+curl -N -X POST http://127.0.0.1:8787/api/chat -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"message":"order something spicy under 300"}'
+```
+
+The reply is a Server-Sent Events stream: `text`, `tool_start`, `tool_end`, `cart`, `preview`, `order`, then `done` with a `conversation_id` to send with the next message.
+
+Genie reaches Twiggy only through `/mcp`, with a 10-minute token for the signed-in user. The model chooses dishes and words. Code decides the rest:
+
+- **Ordering.** The model is never given `place_order` or a confirmation id. Code calls it only when the whole message is a plain yes to the preview in Genie's last reply. "Yes but make it two" leads to a new preview.
+- **Asking or acting.** Genie asks one question when a message names no food and no limit ("something nice"), or points at something that does not exist yet ("make it two" with an empty cart). It never asks this way twice in a row.
+- **Limits said in chat.** Allergies, diet and price caps are read from the message by code and added to every tool call. Allergies last for the whole conversation.
+- **Prices and previews.** Previews and order messages are written by code from server data. A line of the model's text with a price that no tool returned is not shown.
+
 ## Rules the server enforces
 
 - **Allergies and diet** are checked in search, on adding, at preview and again when ordering. A request can make the profile stricter, never looser.
@@ -72,6 +90,7 @@ Cursor (`.cursor/mcp.json`):
 
 ```
 apps/api             Express: auth, REST routes, and the process that also serves /mcp
+packages/agent       Genie: reading the message, the turn loop, checks on the model, the model client
 packages/mcp-server  MCP tools and schemas
 packages/core        Commerce rules, guardrails, Prisma schema and migrations
 packages/shared      Dataset schemas and constants

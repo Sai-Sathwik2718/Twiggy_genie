@@ -1,6 +1,7 @@
 import { Client as ClientV2, StreamableHTTPClientTransport as TransportV2 } from "@modelcontextprotocol/client";
 import { Client as ClientV1 } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport as TransportV1 } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { ChatModel } from "@twiggy/agent";
 import { afterAll, beforeAll } from "vitest";
 import { start, type Config } from "../../apps/api/src/index.ts";
 import { cloneDb } from "./db.ts";
@@ -8,7 +9,7 @@ import { cloneDb } from "./db.ts";
 export const TEST_SECRET = "test-secret-test-secret-test-secret-1234";
 
 /** The real server on a free port with a private database, for the lifetime of one test file. */
-export function useServer(overrides: Partial<Config> = {}) {
+export function useServer(overrides: Partial<Config> = {}, model?: ChatModel) {
   const ctx = {} as Awaited<ReturnType<typeof start>>;
   let drop: () => Promise<void>;
   beforeAll(async () => {
@@ -16,8 +17,8 @@ export function useServer(overrides: Partial<Config> = {}) {
     drop = clone.drop;
     Object.assign(ctx, await start({
       port: 0, databaseUrl: clone.url, jwtSecret: TEST_SECRET, corsOrigins: ["https://web.example"], secureCookies: false,
-      confirmationTtlSeconds: 600, stageSeconds: [20, 40, 60, 80], ...overrides,
-    }));
+      confirmationTtlSeconds: 600, stageSeconds: [20, 40, 60, 80], llm: null, ...overrides,
+    }, model));
   });
   afterAll(async () => {
     await ctx.stop?.();

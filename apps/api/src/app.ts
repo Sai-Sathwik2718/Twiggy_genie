@@ -1,3 +1,4 @@
+import { OpenAiCompatibleModel, type ChatModel } from "@twiggy/agent";
 import { Commerce, DomainError, type Db } from "@twiggy/core";
 import { createMcpEndpoint } from "@twiggy/mcp-server";
 import express, { type ErrorRequestHandler } from "express";
@@ -19,7 +20,8 @@ const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   res.status(500).json({ error: { code: "INTERNAL", message: "Something went wrong on our side." } });
 };
 
-export function createApp(db: Db, config: Config) {
+/** `model` replaces the configured language model, for tests. */
+export function createApp(db: Db, config: Config, model: ChatModel | null = config.llm ? new OpenAiCompatibleModel(config.llm) : null) {
   const shop = new Commerce(db, config);
   const tokens = new Tokens(db, config.jwtSecret);
   const app = express();
@@ -48,7 +50,7 @@ export function createApp(db: Db, config: Config) {
 
   const mcp = createMcpEndpoint(shop);
   app.all("/mcp", rateLimit(1200, 60), requireAuth(tokens, { bearerOnly: true }), (req, res) => mcp(req, res, authOf(res)));
-  app.use("/api", apiRoutes(shop, tokens, config));
+  app.use("/api", apiRoutes(shop, tokens, config, model));
   app.use(() => {
     throw new DomainError("NOT_FOUND", "No such endpoint.", 404);
   });

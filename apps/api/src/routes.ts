@@ -1,8 +1,10 @@
+import type { ChatModel } from "@twiggy/agent";
 import { AREAS, createEvalUser, logIn, normalizeDiet, publicUser, revokeTokens, signUp, TRACKED_ALLERGENS, updateProfile, type Commerce } from "@twiggy/core";
 import { DIETS } from "@twiggy/shared";
-import { Router, type Response } from "express";
+import { Router } from "express";
 import { z } from "zod";
 import { authOf, clearSession, rateLimit, requireAuth, setSession, type Tokens } from "./auth.ts";
+import { chatRoutes, openStream } from "./chat.ts";
 import type { Config } from "./config.ts";
 
 const profile = z.object({
@@ -26,17 +28,7 @@ const search = z.object({
   limit: z.coerce.number().int().min(1).max(20).optional(), ...limits,
 });
 
-/** Opens a Server-Sent Events response and returns a function that sends one event. */
-export function openStream(res: Response) {
-  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
-  const ping = setInterval(() => res.write(": ping\n\n"), 20_000);
-  res.on("close", () => clearInterval(ping));
-  return (event: string, data: unknown) => {
-    if (!res.writableEnded && !res.destroyed) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  };
-}
-
-export function apiRoutes(shop: Commerce, tokens: Tokens, config: Config): Router {
+export function apiRoutes(shop: Commerce, tokens: Tokens, config: Config, model: ChatModel | null): Router {
   const { db } = shop;
   const api = Router();
   const signedIn = requireAuth(tokens);
@@ -108,6 +100,8 @@ export function apiRoutes(shop: Commerce, tokens: Tokens, config: Config): Route
   api.get("/orders", signedIn, async (_req, res) => void res.json({ orders: await shop.orders(authOf(res).user) }));
   api.get("/orders/:id", signedIn, async (req, res) => void res.json(await shop.order(authOf(res).user, String(req.params.id))));
   api.post("/orders/:id/cancel", signedIn, async (req, res) => void res.json(await shop.cancel(authOf(res).user, String(req.params.id))));
+
+  api.use("/chat", chatRoutes(shop, tokens, model));
 
   /** Live cart and order updates. */
   api.get("/events", signedIn, (_req, res) => {
