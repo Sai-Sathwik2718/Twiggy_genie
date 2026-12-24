@@ -2,15 +2,14 @@ import type { IntentRecord } from "@twiggy/shared";
 import { chat } from "../../tests/support/genie.ts";
 import { evalToken, request } from "../../tests/support/http.ts";
 import { judge, type Step, type Verdict } from "./judge.ts";
-import { plan } from "./requests.ts";
+import { plan, type Plan } from "./requests.ts";
 
 export interface Result extends Verdict { intent: IntentRecord; possible: boolean; steps: Step[] }
 const MAX_MESSAGES = 7;
 
 /** Plays one intent through the public API as a fresh user, until the order is placed or there is nothing left to say. */
-export async function runIntent(url: string, intent: IntentRecord): Promise<Result> {
-  const p = plan(intent);
-  const token = await evalToken(url, intent.profile);
+export async function runIntent(url: string, intent: IntentRecord, p: Plan = plan(intent), profile: IntentRecord["profile"] = intent.profile): Promise<Result> {
+  const token = await evalToken(url, profile);
   const steps: Step[] = [];
   let id: string | undefined;
   let saidNext = false;

@@ -210,6 +210,7 @@ The browser test uses the real server and database. Only the language model is s
 ```bash
 npm run eval                   # all 40 sample intents with the model from .env; add -- --save to update this section
 npm run eval -- --ids 1,6,39   # only these
+npm run eval -- --heldout      # 20 other requests, written after Genie
 ```
 
 Each intent is played end to end by a fresh user with that profile: message, answer to Genie's question, yes to the preview, order. The judge reads the user's real cart and orders and compares them with the raw dataset. It does not trust what Genie says and does not use the guardrail code. A task passes only if the right dish was ordered in the right quantity after a yes, or, where the city sells nothing that fits, if Genie said so.
@@ -239,6 +240,11 @@ Model `qwen3:4b-q4_K_M`, 2026-12-24, commit `4481134`:
 
 Every conversation: [docs/eval/qwen3-4b-q4_K_M.md](docs/eval/qwen3-4b-q4_K_M.md)
 <!-- eval:end -->
+
+**Requests Genie was not developed against** (`npm run eval -- --heldout`):
+
+<!-- heldout:start -->
+<!-- heldout:end -->
 
 This was the third full run. The first passed 29 of 40 and the second 36, and none of the three broke an allergen, dietary, budget or confirmation limit. Genie was fixed against these same 40 intents, so expect a lower score on new requests, and some variation between runs. The security fixes made afterwards changed how Genie reads messages, and the evaluation has not been repeated since. [docs/eval/README.md](docs/eval/README.md) lists every fault, what changed, and one failure in detail.
 

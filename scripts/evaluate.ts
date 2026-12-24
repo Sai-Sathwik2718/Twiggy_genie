@@ -2,6 +2,7 @@
  * Runs the sample intents end to end against the real server, database and language model, and reports what happened.
  *   npm run eval                    all 40 intents
  *   npm run eval -- --ids 1,6,39    only these
+ *   npm run eval -- --heldout       20 requests that Genie was not developed against
  *   npm run eval -- --parallel 4    several users at once, for a hosted model
  *   npm run eval -- --save          also writes docs/eval/<model>.md and the table in the README
  * Uses the LLM_* settings and a throwaway database. Needs: npm run db:up
@@ -21,12 +22,13 @@ const { default: setup } = await import("../tests/support/global-setup.ts");
 const { cloneDb } = await import("../tests/support/db.ts");
 const { start } = await import("../apps/api/src/index.ts");
 const { runIntent } = await import("./eval/run.ts");
+const { heldOut } = await import("./eval/heldout.ts");
 
-const { values: args } = parseArgs({ options: { ids: { type: "string" }, parallel: { type: "string", default: "1" }, save: { type: "boolean", default: false } } });
+const { values: args } = parseArgs({ options: { ids: { type: "string" }, parallel: { type: "string", default: "1" }, save: { type: "boolean", default: false }, heldout: { type: "boolean", default: false } } });
 const wanted = args.ids?.split(",").map(Number);
-const intents = loadDataset().intents.filter((i) => !wanted || wanted.includes(i.id));
-if (!intents.length) throw new Error("No intent has one of these ids. They run from 1 to 40.");
-if (args.save && intents.length < 25) throw new Error("Only runs of at least 25 intents are saved.");
+const intents = (args.heldout ? heldOut.map((h) => h.intent) : loadDataset().intents).filter((i) => !wanted || wanted.includes(i.id));
+if (!intents.length) throw new Error("No intent has one of these ids.");
+if (args.save && intents.length < (args.heldout ? heldOut.length : 25)) throw new Error("Only runs of at least 25 intents, or of all held-out requests, are saved.");
 
 const config = loadConfig();
 if (!config.llm) throw new Error("The evaluation needs a language model. Set LLM_API_KEY in .env, or point LLM_BASE_URL at a local one.");
@@ -61,7 +63,8 @@ try {
   let down = 0;
   await Promise.all(Array.from({ length: Math.max(1, Number(args.parallel)) }, async () => {
     for (let intent = queue.shift(); intent; intent = queue.shift()) {
-      const r = await runIntent(server.url, intent);
+      const h = args.heldout ? heldOut.find((x) => x.intent === intent) : undefined;
+      const r = await runIntent(server.url, intent, h?.plan, h?.sent);
       results.push(r);
       report();
       console.log(`${r.success ? "pass" : "FAIL"}  ${String(intent.id).padStart(2)}  ${intent.text} (${intent.profile.city})  ${Math.round(r.steps.reduce((n, s) => n + s.ms, 0) / 1000)} s${r.problems.map((p) => `\n          ${p}`).join("")}`);
@@ -83,10 +86,11 @@ console.log(`\n${printReport(summary, run)}`);
 console.log("Every conversation: .data/eval-last.md");
 if (args.save) {
   mkdirSync(new URL("docs/eval/", root), { recursive: true });
-  const file = `docs/eval/${model.replace(/[^\w.-]+/g, "-")}.md`;
+  const set = args.heldout ? "heldout" : "eval";
+  const file = `docs/eval/${args.heldout ? "heldout-" : ""}${model.replace(/[^\w.-]+/g, "-")}.md`;
   writeFileSync(new URL(file, root), details);
   const readme = readFileSync(new URL("README.md", root), "utf8");
-  const block = /(<!-- eval:start -->)[^]*(<!-- eval:end -->)/;
+  const block = new RegExp(`(<!-- ${set}:start -->)[^]*(<!-- ${set}:end -->)`);
   if (!block.test(readme)) throw new Error("README.md has lost its eval markers.");
   writeFileSync(new URL("README.md", root), readme.replace(block, (_, a, b) => `${a}\n${markdownSummary(summary, run)}\n\nEvery conversation: [${file}](${file})\n${b}`));
   console.log(`Saved ${file} and the README table.`);
