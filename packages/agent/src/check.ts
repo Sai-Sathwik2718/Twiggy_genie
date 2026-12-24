@@ -46,7 +46,7 @@ const CLAIM = /\b(?:i(?:'ve| have)?(?: just)? added|(?:has|have) been added|is n
 /** Says that the cart changed. True only if it did. */
 export const claimsAdded = (text: string) => CLAIM.test(text.replaceAll("’", "'"));
 /** Announces adding a dish instead of doing it. */
-export const plansToAdd = (text: string) => /\b(?:i'll|i will|let me|i'm going to)(?: now| go ahead and)? add\b/i.test(text.replaceAll("’", "'"));
+export const plansToAdd = (text: string) => /\b(?:i'll|i will|let me|i'm going to)(?: now| go ahead and)? add\b|\badding (?:it|this|that|them|\S+(?: \S+){0,6}) to (?:your|the) cart\b/i.test(text.replaceAll("’", "'"));
 
 export type Look = { found: boolean; askWhich: boolean };
 export interface Draft { text: string; trace: TraceEntry[]; looks: Look[]; cartChanged: boolean; wantsAction: boolean; /** Dishes were added for a swap, but the old one is still there. */ halfSwap: boolean; known: Set<number>; seen: readonly SeenDish[] }

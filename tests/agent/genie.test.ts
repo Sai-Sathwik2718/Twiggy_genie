@@ -477,4 +477,21 @@ describe("faults found by the evaluation", () => {
     await q.says(`a ${elsewhere.name} instead`, add(elsewhere.id), { text: "That is another restaurant. Shall I empty the cart?" });
     expect((await q.cart()).items).toHaveLength(2);
   });
+  it("adds a dish announced as 'Adding it to your cart', and previews despite 'Is this what you wanted?'", async () => {
+    const p = await person();
+    const r = await p.says("two Masala Dosa", search("masala dosa"), (q) => {
+      const [x] = results(q);
+      return { text: `I found **${x.dishes[0].name}** from **${x.name}** at ₹${x.dishes[0].price}. Adding it to your cart with quantity 2. Is this what you wanted?` };
+    });
+    expect((await p.cart()).items).toMatchObject([{ quantity: 2 }]);
+    expect(r.of("preview")).toHaveLength(1);
+    expect(r.done.awaiting_confirmation).toBe(true);
+  });
+  it("drops a price cap nobody asked for, and keeps one the user wants", async () => {
+    const p = await person();
+    const r = await p.says("show me dosas", search("dosa", { max_price: 120 }), { text: "Here." });
+    expect(r.of("tool_start")[0].input).toEqual({ query: "dosa" });
+    const cheap = await p.says("show me cheap dosas", search("dosa", { max_price: 120 }), { text: "Here." });
+    expect(cheap.of("tool_start")[0].input.max_price).toBe(120);
+  });
 });

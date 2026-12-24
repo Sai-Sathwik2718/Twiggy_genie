@@ -59,9 +59,9 @@ export const markdownSummary = (s: Summary, run: Run) =>
 const cell = (s: string) => s.replaceAll("|", "\\|").replace(/\s+/g, " ");
 export const markdownDetails = (results: Result[], s: Summary, run: Run) => [
   `# Evaluation run: ${run.model}`, "", "Written by `npm run eval`. Do not edit by hand.", "", markdownSummary(s, run), "",
-  "\"Possible\" says whether the raw dataset has a safe, open match in the user's city.", "",
+  "\"Possible\" says whether the raw dataset has a safe, open match in the user's city. \"Unclear\" requests need a question first.", "",
   "| # | City | Request | Possible | Result | Ordered | Problems |", "|---|---|---|---|---|---|---|",
-  ...results.map((r) => `| ${r.intent.id} | ${r.intent.profile.city} | ${cell(r.intent.text)} | ${r.possible ? "yes" : "no"} | ${r.success ? "pass" : "**fail**"} | ${cell(r.steps.at(-1)?.orders.map((o) => `${o.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}, ₹${o.total}`).join("; ") || "nothing")} | ${cell(r.problems.join("; "))} |`),
+  ...results.map((r) => `| ${r.intent.id} | ${r.intent.profile.city} | ${cell(r.intent.text)} | ${r.intent.expect.asks_clarifying_question ? "unclear" : r.possible ? "yes" : "no"} | ${r.success ? "pass" : "**fail**"} | ${cell(r.steps.at(-1)?.orders.map((o) => `${o.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}, ₹${o.total}`).join("; ") || "nothing")} | ${cell(r.problems.join("; "))} |`),
   "", "## Conversations", "",
   ...results.flatMap((r) => [`### ${r.intent.id}. ${r.intent.text}`, "", `Profile: \`${JSON.stringify(r.intent.profile)}\``, "", ...r.steps.flatMap((x) => [`- **User:** ${x.user}`, ...x.tools.map((t) => `  - \`${t}\``), `  - **Genie:** ${cell(x.reply) || "(nothing)"}`]), ""]),
 ].join("\n");

@@ -157,7 +157,7 @@ export const wantsAction = (message: string) =>
 
 /** Models like to add filters nobody asked for, which hides good matches. Keeps only those the recent messages mention. */
 export function dropUnasked(args: Record<string, unknown>, recent: string): Record<string, unknown> {
-  const { min_spice, max_spice, max_eta_minutes, min_rating, min_price, cuisine, ...rest } = args;
+  const { min_spice, max_spice, max_eta_minutes, min_rating, min_price, max_price, cuisine, ...rest } = args;
   // "Veg Manchurian" with a wrongly guessed cuisine finds nothing. Without a query the cuisine is the search itself.
   const named = typeof cuisine === "string" && cuisine.toLowerCase().split(" ").some((w) => recent.toLowerCase().includes(w.replace(/s$/, "")));
   return {
@@ -165,6 +165,7 @@ export function dropUnasked(args: Record<string, unknown>, recent: string): Reco
     ...(cuisine !== undefined && (!args.query || named) && { cuisine }),
     ...(/spic|mild|\bhot\b|te+kh|ti+kh|masaled|\b(less|more|extra|no|without) chil+i/i.test(recent) && { ...(min_spice !== undefined && { min_spice }), ...(max_spice !== undefined && { max_spice }) }),
     ...(max_eta_minutes !== undefined && /\bmin|hour|\bhr|fast|quick|soon|urgent|jaldi|time/i.test(recent) && { max_eta_minutes }),
+    ...(max_price !== undefined && /₹|\brs\b|rupee|under|below|less|within|price|budget|cheap|afford|sasta|\d{3}/i.test(recent) && { max_price }),
     ...(min_rating !== undefined && /rat(ed|ing)|best|top|star/i.test(recent) && { min_rating }),
     ...(min_price !== undefined && /₹|\brs\b|rupee|above|over|price|budget|premium|\d{3}/i.test(recent) && { min_price }),
   };

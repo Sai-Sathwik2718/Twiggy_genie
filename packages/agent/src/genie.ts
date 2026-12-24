@@ -49,7 +49,7 @@ const MAX_CALLS = 16;
 const QUESTION = /\?\W*$/;
 const CLAIMS_ORDERED = /\benjoy your (meal|food|order)|\border (has been |is |was |is now )?(placed|confirmed)\b|\b(placed|confirmed) (your|the) order\b/i;
 /** Questions that the preview already asks. Two questions with one "yes" would be ambiguous. */
-const CHECKOUT_QUESTION = /order|place|confirm|check ?out|proceed|anything else|something else|budget|different (dish|option|one)|adjust|go ahead|look(s)? good|sound(s)? good|happy with/i;
+const CHECKOUT_QUESTION = /order|place|confirm|check ?out|proceed|anything else|something else|budget|different (dish|option|one)|adjust|what you want|is (this|that|it) (ok|okay|right|correct|fine)|go ahead|look(s)? good|sound(s)? good|happy with/i;
 
 /** Runs one user message to a finished reply and returns the updated conversation. */
 export async function runTurn(input: TurnInput): Promise<{ conversation: Conversation; stats: TurnStats }> {
@@ -316,9 +316,10 @@ class TurnRun {
   private searchLimits(args: Record<string, unknown>) {
     const { limits } = this.state;
     const { message, conversation } = this.t;
-    const cap = Math.min(...[limits.maxTotal, limits.maxPrice, args.max_price].filter((n) => typeof n === "number"));
     const recent = [...conversation.turns.slice(-2).map((x) => x.user), message].join(" ");
-    return { ...readWishes(message), ...dropUnasked(args, recent), ...(Number.isFinite(cap) && { max_price: cap }) };
+    const asked = dropUnasked(args, recent);
+    const cap = Math.min(...[limits.maxTotal, limits.maxPrice, asked.max_price].filter((n) => typeof n === "number"));
+    return { ...readWishes(message), ...asked, ...(Number.isFinite(cap) && { max_price: cap }) };
   }
   /** Leaves out lines the user has already read, which a corrected draft often repeats. */
   private unsaid = (text: string) => text.split("\n").filter((l) => l.trim().length < 20 || !this.said.includes(l.trim())).join("\n");
@@ -329,7 +330,9 @@ class TurnRun {
    */
   private async makeTrue(text: string) {
     const claim = text.split(/\n|(?<=[.!?])\s+(?=[A-Z])/).filter((s) => claimsAdded(s) || plansToAdd(s)).join(" ");
-    const [dish, ...others] = cardsFor(claim, this.dishes);
+    // "I found X. Adding it to your cart": the name is in the sentence before.
+    const inClaim = cardsFor(claim, this.dishes);
+    const [dish, ...others] = claim && !inClaim.length ? cardsFor(text, this.dishes) : inClaim;
     if (!dish || others.length) return;
     const quantity = Number(/\b(\d{1,2})\s*(?:x|×|portions?|plates?|pieces?|servings?)\b/i.exec(claim)?.[1] ?? quantityIn(this.t.message) ?? 1);
     await this.modelCall({ id: `code_${this.trace.length}`, type: "function", function: { name: "add_to_cart", arguments: JSON.stringify({ dish_id: dish.dish_id, quantity }) } });
