@@ -1,4 +1,4 @@
-import { avoided, clarifyingQuestion, NO_LIMITS, readConsent, readWishes, strictest, updateLimits, wantsToBrowse, quantityIn } from "@twiggy/agent";
+import { avoided, clarifyingQuestion, languageOf, NO_LIMITS, readConsent, readWishes, strictest, updateLimits, wantsToBrowse, quantityIn } from "@twiggy/agent";
 import { describe, expect, it } from "vitest";
 import { loadDataset } from "../../scripts/dataset.ts";
 
@@ -66,3 +66,10 @@ describe("ask or act", () => {
 
 it.each([["two dosas", 2], ["chicken biryani for two", 2], ["order 10 paneer rolls", 10], ["a dosa", undefined], ["dosa under 50", undefined], ["dosa in 30 minutes", undefined], ["dosa for ₹90", undefined], ["the first one please", undefined]])(
   "reads the quantity in %s", (text, n) => expect(quantityIn(text)).toBe(n));
+
+describe("the language of a message", () => {
+  it("is English for every sample intent", () => {
+    for (const i of loadDataset().intents) expect(languageOf(i.text), i.text).toBe("english");
+  });
+  it.each([["bhaiya ek masala dosa bhej do", "hinglish"], ["paneer chahiye", "hinglish"], ["two aloo parathas and dahi", "english"], ["Dosa ₹300 👍", "english"], ["தோசை வேண்டும்", "other"]])("%s", (text, language) => expect(languageOf(text)).toBe(language));
+});

@@ -114,6 +114,8 @@ export function clarifyingQuestion(message: string, now: Situation): string | nu
   if (now.asked) return null;
   const w = words(message);
   const text = w.join(" ");
+  // These rules know only Latin letters. The model can read the rest.
+  if (languageOf(message) === "other") return null;
   if (!w.length) return "What would you like to eat?";
   const onlyPoints = w.every((x) => POINTING.has(x) || /^\d+$/.test(x));
   if (onlyPoints && (REFERS.test(text) || /\b(add|make|swap|change|remove|increase)\b/.test(text)) && now.cartEmpty && !now.offered)
@@ -166,3 +168,9 @@ export const wantsSwap = (message: string) => /\b(swap|replace|instead|exchange|
 export const asksToCancel = (message: string) => /\b(cancel|cancell?ed|radd|call off)\b/i.test(message);
 export const agreesToReplaceCart = (message: string) =>
   readConsent(message) === "plain_yes" || /\b(replace|swap|switch|instead|change|start (over|again|fresh)|(clear|empty|new) (the |my )?cart|yes|haan)\b/i.test(message);
+
+export type Language = "english" | "hinglish" | "other";
+/** Hindi words in Latin letters that are neither English words nor part of a dish's name. */
+const HINDI = /\b(hai|hain|hoon|mujhe|muje|mujhko|mera|meri|mere|kuch|kuchh|chahiye|chaiye|karo|kardo|karna|bhej|bhejo|mangwa|mangwao|mangao|dikhao|batao|khana|khane|khaana|teekha|tikha|nahi|nahin|nhi|kya|kaise|kitna|kitne|wala|wali|andar|jaldi|bhaiya|bhai|yaar|aur|haan|haanji|bhook|accha|acha|achha|thoda|zyada|jyada|sabse|sasta|sasti|abhi|liye|lagi|dena|dedo|bina|ek|paanch|wapas|radd)\b/i;
+/** A model can drift into Hinglish for Indian food, so code says which language to use. */
+export const languageOf = (message: string): Language => (/[^\p{Script=Latin}\P{L}]/u.test(message) ? "other" : HINDI.test(message) ? "hinglish" : "english");

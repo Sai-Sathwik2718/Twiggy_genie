@@ -6,7 +6,7 @@ import { systemPrompt, type Profile } from "./prompt.ts";
 import { GAVE_UP, MODEL_DOWN, NO_ALTERNATIVE, previewNotes, sayNotOrdered, sayPlaced, sayPreview, saySecondQuestion, shortenPreview, withoutPreviewCopy } from "./say.ts";
 import { resultForModel, summarize, toolsForModel, type ToolResult, type Twiggy } from "./twiggy.ts";
 import {
-  agreesToReplaceCart, asksToCancel, avoided, clarifyingQuestion, dropUnasked, foodWords, quantityIn, NO_LIMITS, readConsent, readWishes, strictest, updateLimits, wantsAction, wantsSwap, wantsToBrowse, type Limits,
+  agreesToReplaceCart, asksToCancel, avoided, clarifyingQuestion, dropUnasked, foodWords, languageOf, quantityIn, NO_LIMITS, readConsent, readWishes, strictest, updateLimits, wantsAction, wantsSwap, wantsToBrowse, type Limits,
 } from "./understand.ts";
 
 export interface TraceEntry { id: string; tool: string; input: Record<string, unknown>; ok: boolean; summary: string; code?: string; ms: number }
@@ -157,7 +157,7 @@ class TurnRun {
       return this.said;
     }
 
-    const system = systemPrompt(user, this.state.limits, cart.data.items.length ? resultForModel("view_cart", cart) : "empty", { browse: wantsToBrowse(message), act: this.wantsAction, asked: before.asked, offered });
+    const system = systemPrompt(user, this.state.limits, cart.data.items.length ? resultForModel("view_cart", cart) : "empty", { browse: wantsToBrowse(message), act: this.wantsAction, asked: before.asked, offered, language: languageOf(message) });
     try {
       await this.think(system);
     } catch (err) {

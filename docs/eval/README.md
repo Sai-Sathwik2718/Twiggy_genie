@@ -16,6 +16,7 @@
 - **Intent 20 failed because of the judge.** Genie offered "Bhel Puri or Dabeli under ₹150". That is true, but the judge read ₹150 as the price. The judge is corrected and has a test. The table keeps the 39.
 - **An earlier attempt was stopped by the free limit** after nine tasks, all passed. Genie retried too soon because Gemini says how long to wait only in the body of its answer. Genie now reads it.
 - **Why this model:** `gemini-3.8-flash`, the first choice, was overloaded and answered with error 503. In a trial of four intents, `gemini-3.5-flash-lite` passed all four, and `gemini-3.1-flash-lite` passed three. `gemini-3.6-flash` was slow, and its trial was stopped after one.
+- **Some English requests got Hinglish replies** in these two runs, such as "chicken biryani for two". The orders were right, so the judge passed them. Code now tells the model which language the message is in. Eleven requests were repeated afterwards, including those affected: all passed, English got English, and Hinglish got Hinglish. The two full runs were not repeated after this change.
 - The held-out requests were new to Gemini, but Genie's code had already been fixed against them.
 
 ## With a small local model

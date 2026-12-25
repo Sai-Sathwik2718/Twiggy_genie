@@ -388,6 +388,16 @@ describe("faults found by requests Genie had never seen", () => {
     expect(r.text).not.toContain("None of the brownies");
     expect((await p.cart()).items[0]).toMatchObject({ quantity: 1 });
   });
+  it.each([
+    ["one masala dosa under 300 please", "reply in English only"],
+    ["kuch teekha khana hai, 250 ke andar", "reply in Hinglish"],
+    ["मुझे मसाला डोसा चाहिए", "language and script of this message"],
+  ])("tells the model which language to answer in: %s", async (message, rule) => {
+    const p = await person({ city: "Hyderabad", diet: "veg" });
+    let system = "";
+    await p.says(message, (q) => ((system = String(q.messages[0]!.content)), { text: "?" }), { text: "?" }, { text: "?" }, { text: "?" });
+    expect(system).toContain(rule);
+  });
   it("does not search for words that are not food", async () => {
     const p = await person();
     const r = await p.says("my name is Ravi", { text: "Nice to meet you, Ravi! What would you like to eat?" });
