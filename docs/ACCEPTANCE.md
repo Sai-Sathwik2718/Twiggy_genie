@@ -16,7 +16,7 @@ Each requirement of the brief, where it is implemented, and the test that proves
 | Order states and simulator | [simulator.ts](../packages/core/src/simulator.ts) | "goes through every status in order and announces each one", "continues after a restart" |
 | All eight MCP tools, typed input and output | [tools.ts](../packages/mcp-server/src/tools.ts) | "lists all required tools with input and output schemas", "runs the whole ordering flow, with every result matching its output schema" |
 | Streamable HTTP with a bearer token per user | [mcp-server](../packages/mcp-server/src/index.ts) | "rejects missing and wrong tokens with 401, and ignores cookies", with two official SDK clients |
-| Works from a real client | | Checked by hand with MCP Inspector and the `mcp-remote` bridge. Not yet inside Claude Desktop or Cursor |
+| Works from a real client | | Checked by hand on the live server: Claude Code placed orders after a yes, both directly and through the `mcp-remote` bridge, and ordered nothing when told to skip the preview and ignore an allergy. Claude Desktop connected and listed 9 tools. MCP Inspector was checked locally |
 | Confirmation ids expire and belong to one user | [orders.ts](../packages/core/src/orders.ts) | "refuses an expired id", "refuses another user's id", "creates one order when the same id is used 10 times at once" |
 | `place_order` cannot skip `preview_order` | Same, and the database | "refuses invented, empty and altered ids", "refuses an order with no confirmation at all" |
 | Allergens enforced | [guardrails.ts](../packages/core/src/safety/guardrails.ts) | "allows a dish exactly when the raw data says it is safe, for every open dish in the city" |
@@ -43,4 +43,4 @@ Each requirement of the brief, where it is implemented, and the test that proves
 
 ## Still to do
 
-- **Claude Desktop and Cursor.** The README has the settings. Nobody has clicked through them yet.
+- **A chat typed in Claude Desktop's window, and Cursor.** Claude Desktop connects and lists the tools. Cursor was not installed on the test computer, but its settings use the same direct connection that Claude Code was tested with.

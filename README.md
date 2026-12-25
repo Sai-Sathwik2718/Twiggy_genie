@@ -10,7 +10,7 @@ The server enforces diet, allergies, budget and confirmation. No assistant can t
 
 **Live:** https://twiggy-genie-yy50.onrender.com, with the MCP server at `https://twiggy-genie-yy50.onrender.com/mcp`. It runs on a free host that sleeps after 15 minutes without visitors, so the first request can take about a minute.
 
-**Status:** everything below works and is tested. Genie passed 39 of 40 sample intents with `gemini-3.5-flash-lite`. The MCP server has been tested with both official SDK clients, MCP Inspector and the `mcp-remote` bridge, but not inside Claude Desktop or Cursor. See the [checklist](docs/CHECKLIST.md).
+**Status:** everything below works and is tested. Genie passed 39 of 40 sample intents with `gemini-3.5-flash-lite`. The live MCP server has been tested with Claude Code, which searched, previewed, waited for a yes and ordered. Claude Desktop connects to it and lists all 9 tools; no chat was typed in its window. Both official SDK clients and MCP Inspector work too. Cursor itself has not been tried. See the [checklist](docs/CHECKLIST.md).
 
 **More:** [Architecture](docs/ARCHITECTURE.md) · [REST API](docs/API.md) · [Security](docs/SECURITY.md) · [Evaluation history](docs/eval/README.md) · [Acceptance check](docs/ACCEPTANCE.md)
 
@@ -117,6 +117,8 @@ The endpoint is `/mcp`: Streamable HTTP, stateless, with `Authorization: Bearer 
 npx @modelcontextprotocol/inspector --cli http://127.0.0.1:8787/mcp --transport http \
   --header "Authorization: Bearer $TOKEN" --method tools/list
 ```
+
+For the live server, use `https://twiggy-genie-yy50.onrender.com/mcp` as the address below.
 
 **Claude Desktop** (`claude_desktop_config.json`). It starts local programs, so the `mcp-remote` bridge forwards to the server. On macOS or Linux use `"command": "npx"` and leave out `"/c", "npx"`.
 
