@@ -58,6 +58,13 @@ const say = async (text: string) => {
   await page.keyboard.press("Enter");
 };
 const idle = () => page.getByRole("button", { name: "Send" }).waitFor();
+/** The button is above the message box, so the user sees it without scrolling. */
+const inView = async (name: string) => {
+  await page.waitForTimeout(500);
+  const button = await page.getByRole("button", { name }).last().boundingBox();
+  const box = await page.getByLabel("Message Genie").boundingBox();
+  assert(button && box && button.y + button.height <= box.y, `"${name}" is hidden behind the message box`);
+};
 const cart = () => page.getByRole("complementary", { name: "Cart and orders" });
 const seen = (r: ChatRequest) => JSON.parse(r.messages.at(-1)!.content!);
 const noSideScroll = async () => assert.equal(await page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0, "the page scrolls sideways");
@@ -108,12 +115,18 @@ try {
     await page.getByText(picks[0]!.name).first().waitFor();
     assert(await page.getByRole("button", { name: "Stop" }).isVisible(), "the first line should show while Genie is still writing");
     assert.equal(await page.getByText("Which one would you like?").count(), 0);
+    // The page grows before the browser reports the last scroll. That must not look like the user scrolling up.
+    await page.evaluate(`(() => { const el = document.querySelector("[role=log]").parentElement; const tall = document.createElement("div"); tall.id = "tall"; tall.style.height = "2000px"; el.append(tall); el.dispatchEvent(new Event("scroll")); })()`);
     release();
     await idle();
     assert.equal(await page.getByRole("button", { name: /^Add .* to cart/ }).count(), picks.length);
     await page.getByText("<img src=x").waitFor(); // shown as text, not run
     assert.notEqual(await page.title(), "hacked");
     await shot("04-dishes");
+    await idle();
+    await page.waitForTimeout(300);
+    const below = await page.evaluate(`(() => { const el = document.querySelector("[role=log]").parentElement; const left = el.scrollHeight - el.scrollTop - el.clientHeight; document.getElementById("tall").remove(); return left; })()`);
+    assert(Number(below) < 2, `the chat stopped following the reply, ${below} px from the end`);
   });
   await step("Genie adds the dish, the cart updates and the preview waits for a yes", async () => {
     script.script((r) => ({ calls: [["add_to_cart", { dish_id: JSON.parse(r.messages.findLast((m) => m.role === "tool")!.content!).restaurants[1].dishes[0].dish_id }]] }), { text: "Added it." });
@@ -192,6 +205,7 @@ try {
     await page.getByText("I'll ask you once more after your first yes").waitFor();
     await page.getByRole("button", { name: /^Yes, order for/ }).click();
     await page.getByText("Order it anyway?").waitFor();
+    await inView("Yes, order it");
     await shot("13b-genie-second-question");
     await page.getByRole("button", { name: "Not yet" }).click();
     await page.getByText("I haven't ordered anything").waitFor();

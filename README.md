@@ -12,7 +12,9 @@ The server enforces diet, allergies, budget and confirmation. No assistant can t
 
 **Status:** everything below works and is tested. Genie passed 39 of 40 sample intents with `gemini-3.5-flash-lite`. The live MCP server has been tested with Claude Code, which searched, previewed, waited for a yes and ordered. Claude Desktop connects to it and lists all 9 tools; no chat was typed in its window. Both official SDK clients and MCP Inspector work too. Cursor itself has not been tried. See the [checklist](docs/CHECKLIST.md).
 
-**More:** [Architecture](docs/ARCHITECTURE.md) · [REST API](docs/API.md) · [Security](docs/SECURITY.md) · [Evaluation history](docs/eval/README.md) · [Acceptance check](docs/ACCEPTANCE.md)
+**Quick links:** [Test logins](#test-logins) · [Feature status](#feature-status) · [AI usage log](#ai-usage-log)
+
+**More:** [Architecture](ARCHITECTURE.md) · [REST API](docs/API.md) · [Security](docs/SECURITY.md) · [Evaluation history](docs/eval/README.md) · [Acceptance check](docs/ACCEPTANCE.md)
 
 ## For evaluators
 
@@ -26,6 +28,19 @@ curl -X POST http://127.0.0.1:8787/api/eval/token \
 ```
 
 `diet` is `veg`, `jain`, `eggetarian` or `nonveg`. `city` is Bengaluru, Mumbai, Delhi, Hyderabad, Chennai or Pune, and Bengaluru if left out. Without `budget` there is no limit. The token is valid for 7 days, on `/mcp` and `/api`.
+
+## Test logins
+
+On the [live site](https://twiggy-genie-yy50.onrender.com):
+
+| Email | Password | Profile |
+|---|---|---|
+| `demo.veg@example.com` | `twiggy-demo-1` | Vegetarian, allergic to peanuts, Hyderabad, budget ₹500 |
+| `demo.nonveg@example.com` | `twiggy-demo-2` | No diet limits, allergic to shellfish, Chennai, no budget |
+
+These accounts are shared, so their cart and profile may have been changed by somebody else. You can also sign up with any email address, because none is sent, or get a token as shown above. A local copy starts without accounts.
+
+Try with the first account: "order something spicy under 300", then "make it two", then "yes". Two portions usually cost more than its ₹500 budget, so Genie asks a second time before it orders.
 
 ## Architecture
 
@@ -41,7 +56,7 @@ flowchart LR
   Core --> DB[(Postgres)]
 ```
 
-One Node process serves all of it. REST and MCP are thin layers over the same class, so a rule exists only once. [ARCHITECTURE.md](docs/ARCHITECTURE.md) explains each flow.
+One Node process serves all of it. REST and MCP are thin layers over the same class, so a rule exists only once. [ARCHITECTURE.md](ARCHITECTURE.md) explains each flow.
 
 | Part | Built with |
 |---|---|
@@ -64,7 +79,7 @@ packages/shared      Dataset schemas and constants
 data/                The official dataset, unmodified
 scripts/             Seeding, evaluation, production start, checks
 tests/               Automated tests
-docs/                Architecture, API, security, evaluation results
+docs/                API, security, evaluation results, acceptance check
 ```
 
 ## Run it
@@ -275,6 +290,43 @@ Every conversation: [docs/eval/heldout-gemini-3.5-flash-lite.md](docs/eval/heldo
 The one failure, intent 20, was the judge's mistake: Genie said that Dabeli costs under ₹150, which is true, and the judge read ₹150 as its price. The judge is corrected, and the table keeps the result as it ran.
 
 No run so far has broken an allergen, dietary, budget or confirmation limit. The very first run, with the local model, passed 29 of 40. Genie was fixed against these requests, and a language model varies between runs, so a new run or new requests can score lower. [docs/eval/README.md](docs/eval/README.md) has every run, every fault, what changed, and one failure in detail.
+
+## Feature status
+
+| Feature | Status |
+|---|---|
+| Sign-up, login, profiles, `POST /api/eval/token` | Done |
+| Search, menus, carts, orders, order simulator | Done |
+| MCP server with all required tools, and `update_cart_item` in addition | Done |
+| Genie: multi-turn chat, one clarifying question, preview, waits for yes | Done |
+| Allergen, diet, budget, ₹2,000 and prompt injection guardrails | Done |
+| Evaluation of 40 sample intents and 20 more requests | Done |
+| Streaming replies with visible tool calls, live cart, live order tracking | Done |
+| Hinglish and Hindi | Partly: Genie answers in the language used. Previews are in English, and code reads allergies stated in chat only in Latin letters |
+| Memory of past orders | Partly: "my usual" finds the latest order. Nothing is learned |
+| Voice, group orders, suggestions by time or weather | Not built |
+
+[ACCEPTANCE.md](docs/ACCEPTANCE.md) maps every requirement to its code and test.
+
+## AI usage log
+
+This project was built with **Claude Code** (Anthropic), working in VS Code from 23 to 25 December 2026. Claude wrote the code, the tests and the documents, ran the checks and made the commits, under the owner's direction. The commits do not name Claude as a co-author, so this section is the record of it.
+
+| Step | Owner | Claude Code |
+|---|---|---|
+| Specification | Gave the brief and a detailed engineering prompt: stack, security rules, phases, acceptance list | Proposed the architecture and a 14-phase plan |
+| Building | Approved the plan and each next phase | Wrote and tested each phase |
+| Evaluation | Asked for failures to be fixed and all 40 intents to be run again | Wrote the evaluation, ran it, found the causes and fixed them |
+| Deployment | Set up Neon, Render and the Gemini key | Wrote the deployment files, ran the live checks and fixed what they showed |
+
+**What the AI got wrong, and how it showed:**
+
+- Its first Genie passed 29 of 40 intents. It sometimes said a dish was added when it was not. Code now checks this.
+- Its evaluation judge was wrong twice, both times failing a correct reply. Both cases were corrected and have tests. The published scores were not raised.
+- A security review of its own code found ten faults, listed in [SECURITY.md](docs/SECURITY.md).
+- The live check showed that Genie retried too soon when Gemini was at its limit, and answered some English messages in Hinglish. Both are fixed.
+
+**Models used by the product:** `gemini-3.5-flash-lite` for Genie, and `qwen3` 4B on a local computer for the early evaluations.
 
 ## Deploy
 

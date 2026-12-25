@@ -20,18 +20,25 @@ export function Chat({ genie, openMenu, browse }: { genie: Genie; openMenu: (id:
   const { turns, busy, awaiting, enabled, loading, send } = genie;
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const top = useRef(0);
   // Keeps the newest line in view, unless the user scrolled up to read.
   useEffect(() => {
     const el = scroller.current;
     if (el && follow.current) el.scrollTop = el.scrollHeight;
   }, [turns, busy, awaiting]);
+  /** A growing page also leaves the end out of view, so only moving up counts as the user reading back. */
+  const onScroll = (el: HTMLDivElement) => {
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) follow.current = true;
+    else if (el.scrollTop < top.current) follow.current = false;
+    top.current = el.scrollTop;
+  };
   const say = (text: string) => {
     follow.current = true;
     void send(text);
   };
   return (
     <>
-      <div ref={scroller} onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }} className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-6">
+      <div ref={scroller} onScroll={(e) => onScroll(e.currentTarget)} className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-6">
         {loading ? <Loading>Opening the chat</Loading> : !turns.length ? <Welcome enabled={enabled} say={say} browse={browse} /> : (
           <div role="log" aria-label="Chat with Genie" aria-busy={busy} className="mx-auto max-w-3xl space-y-8 py-6">
             {turns.map((t, i) => {

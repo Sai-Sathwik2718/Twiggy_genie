@@ -42,7 +42,7 @@ flowchart LR
 | Commerce and guardrails | `packages/core` | All rules, and the database |
 | Shared | `packages/shared` | Dataset schemas and constants |
 
-**The main decision: REST and MCP are both thin layers over one `Commerce` class** ([service.ts](../packages/core/src/service.ts)). A rule exists once, so the website, Genie and an outside assistant cannot get different answers.
+**The main decision: REST and MCP are both thin layers over one `Commerce` class** ([service.ts](packages/core/src/service.ts)). A rule exists once, so the website, Genie and an outside assistant cannot get different answers.
 
 ## Data flow
 
@@ -116,7 +116,7 @@ sequenceDiagram
 
 1. The rate limiter counts it. A batch counts as many calls as it holds.
 2. The bearer token is checked and the user is loaded.
-3. A new server object is built for this request and this user ([tools.ts](../packages/mcp-server/src/tools.ts)). Nothing is kept between requests, so users cannot mix and any server can answer.
+3. A new server object is built for this request and this user ([tools.ts](packages/mcp-server/src/tools.ts)). Nothing is kept between requests, so users cannot mix and any server can answer.
 4. The SDK checks the arguments against the tool's input schema.
 5. The tool calls `Commerce` with the user from the token. No tool has a user id argument.
 6. The result is returned as text and as structured data that matches the output schema. A refusal is a tool error with a code and advice, such as `ALLERGEN_BLOCKED`, so an assistant can recover.
@@ -172,7 +172,7 @@ stateDiagram-v2
   SecondActive --> Expired
 ```
 
-`place_order` runs in one transaction ([orders.ts](../packages/core/src/orders.ts)):
+`place_order` runs in one transaction ([orders.ts](packages/core/src/orders.ts)):
 
 1. Lock the user's cart, so that parallel calls wait for each other.
 2. Find the confirmation by id **and** user. Refuse if it is unknown, used or expired.
@@ -193,9 +193,9 @@ Ten parallel calls with one id create one order. A test proves it.
 | Above ₹2,000 | | | announced | asked twice |
 | Confirmation id | | | created | required |
 
-All of them call the same functions in [guardrails.ts](../packages/core/src/safety/guardrails.ts). A request can add limits to the profile, never remove them. An allergen the dataset does not track, such as sesame, is matched against dish names and reported as unverified. It is never silently ignored.
+All of them call the same functions in [guardrails.ts](packages/core/src/safety/guardrails.ts). A request can add limits to the profile, never remove them. An allergen the dataset does not track, such as sesame, is matched against dish names and reported as unverified. It is never silently ignored.
 
-See [SECURITY.md](SECURITY.md) for attacks tried and what is still open.
+See [SECURITY.md](docs/SECURITY.md) for attacks tried and what is still open.
 
 ## Order states
 
@@ -218,6 +218,18 @@ stateDiagram-v2
 - Changes reach open pages over `/api/events` (Server-Sent Events).
 
 `ORDER_STAGE_SECONDS` changes the times.
+
+## Trade-offs
+
+| Choice | Gained | Given up |
+|---|---|---|
+| One Node process for site, API and MCP | One address, one deployment, no cross-site setup, fits a free host | Parts cannot be scaled separately |
+| Genie uses the public MCP server, not the commerce code directly | Genie and outside assistants follow the same rules, and Genie tests the MCP server all the time | One extra network step for each tool call |
+| Code, not the model, holds the confirmation id and reads the "yes" | The model cannot order by itself, whatever a prompt or a restaurant text says | Unusual ways of saying yes may need one more message |
+| Code checks each draft reply and can send it back to the model | A small, cheap model is reliable enough | Some replies need an extra model call and take longer |
+| A missing allergen label counts as a risk when the dish's name gives it away | Safer for people with allergies | A few dishes that may be fine are hidden |
+| Stateless MCP with tokens | Works after a restart, no session store | Every request must check the token |
+| Order progress is simulated by a timer in the server | The full order flow works without real restaurants | It pauses while a free host sleeps |
 
 ## Limits of this design
 
