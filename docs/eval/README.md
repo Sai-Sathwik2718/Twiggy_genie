@@ -1,6 +1,26 @@
 # Evaluation history
 
-All runs are from 24 December 2026, with `qwen3:4b-q4_K_M` on one local computer, one request at a time. Genie has not been evaluated with Gemini yet.
+## With Gemini
+
+`gemini-3.5-flash-lite`, 25 December 2026, commit `9206d46`, with 20 seconds between tasks to stay within the free limit of 15 requests a minute.
+
+| | [40 sample intents](gemini-3.5-flash-lite.md) | [20 held-out requests](heldout-gemini-3.5-flash-lite.md) |
+|---|---|---|
+| Passed | **39** | 20 |
+| Allergen, dietary, budget and confirmation violations | 0 | 0 |
+| Orders placed | 27 | 16 |
+| Tool calls per task | 4.2 | 4.0 |
+| Average latency per reply | 4.7 s | 4.6 s |
+| Cost per task on the paid tier | ₹0.40 | ₹0.34 |
+
+- **Intent 20 failed because of the judge.** Genie offered "Bhel Puri or Dabeli under ₹150". That is true, but the judge read ₹150 as the price. The judge is corrected and has a test. The table keeps the 39.
+- **An earlier attempt was stopped by the free limit** after nine tasks, all passed. Genie retried too soon because Gemini says how long to wait only in the body of its answer. Genie now reads it.
+- **Why this model:** `gemini-3.8-flash`, the first choice, was overloaded and answered with error 503. In a trial of four intents, `gemini-3.5-flash-lite` passed all four, and `gemini-3.1-flash-lite` passed three. `gemini-3.6-flash` was slow, and its trial was stopped after one.
+- The held-out requests were new to Gemini, but Genie's code had already been fixed against them.
+
+## With a small local model
+
+All runs in this part are from 24 December 2026, with `qwen3:4b-q4_K_M` on one local computer, one request at a time.
 
 **The 40 sample intents**
 
@@ -28,7 +48,7 @@ All runs are from 24 December 2026, with `qwen3:4b-q4_K_M` on one local computer
 
 ## How to read these numbers
 
-- **18 of 20 is the best estimate for requests Genie has not seen.** It is a small set, so the estimate is rough. The second and third held-out runs only show that the faults were fixed.
+- **18 of 20 is the only result on requests Genie had not seen,** with the small local model. It is a small set, so the estimate is rough. The second and third held-out runs only show that the faults were fixed.
 - **Genie was fixed against the same 40 intents it is scored on,** so 40 of 40 says little about new requests.
 - A language model does not answer the same way every time. Run 4 failed an intent that runs 3, 5 and 6 passed.
 - The safety limits are enforced in code, and no run broke one. Every failure was about finishing the task or explaining the answer.

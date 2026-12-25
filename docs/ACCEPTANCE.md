@@ -43,6 +43,5 @@ Each requirement of the brief, where it is implemented, and the test that proves
 
 ## Still to do
 
-- **Public deployment.** The files are ready and tested on this computer, but it needs the owner's accounts.
-- **A run with Gemini.** Every live run so far used a small local model.
+- **Genie's chat on the live server.** Everything else is checked there with `npm run smoke`.
 - **Claude Desktop and Cursor.** The README has the settings. Nobody has clicked through them yet.

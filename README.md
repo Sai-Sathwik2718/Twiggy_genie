@@ -8,13 +8,15 @@ Order food by talking to an AI assistant. Twiggy is a food delivery app in 6 Ind
 
 The server enforces diet, allergies, budget and confirmation. No assistant can talk its way around them.
 
-**Status:** everything below works and is tested. Genie has been run live and evaluated only with a small local model so far, not with Gemini. The MCP server has been tested with both official SDK clients, MCP Inspector and the `mcp-remote` bridge, but not inside Claude Desktop or Cursor. It is not deployed yet. See the [checklist](docs/CHECKLIST.md).
+**Live:** https://twiggy-genie-yy50.onrender.com, with the MCP server at `https://twiggy-genie-yy50.onrender.com/mcp`. It runs on a free host that sleeps after 15 minutes without visitors, so the first request can take about a minute.
+
+**Status:** everything below works and is tested. Genie passed 39 of 40 sample intents with `gemini-3.5-flash-lite`. The MCP server has been tested with both official SDK clients, MCP Inspector and the `mcp-remote` bridge, but not inside Claude Desktop or Cursor. See the [checklist](docs/CHECKLIST.md).
 
 **More:** [Architecture](docs/ARCHITECTURE.md) · [REST API](docs/API.md) · [Security](docs/SECURITY.md) · [Evaluation history](docs/eval/README.md) · [Acceptance check](docs/ACCEPTANCE.md)
 
 ## For evaluators
 
-Get a token for a fresh user with any profile, then use it as the MCP bearer token:
+Get a token for a fresh user with any profile, then use it as the MCP bearer token. For the live server, replace `http://127.0.0.1:8787` with `https://twiggy-genie-yy50.onrender.com`:
 
 ```bash
 curl -X POST http://127.0.0.1:8787/api/eval/token \
@@ -211,40 +213,40 @@ The browser test uses the real server and database. Only the language model is s
 npm run eval                   # all 40 sample intents with the model from .env; add -- --save to update this section
 npm run eval -- --ids 1,6,39   # only these
 npm run eval -- --heldout      # 20 more requests, see below
+npm run eval -- --pause 20     # waits between tasks, for a free model with a limit per minute
 ```
 
 Each intent is played end to end by a fresh user with that profile: message, answer to Genie's question, yes to the preview, order. The judge reads the user's real cart and orders and compares them with the raw dataset. It does not trust what Genie says and does not use the guardrail code. A task passes only if the right dish was ordered in the right quantity after a yes, or, where the city sells nothing that fits, if Genie said so.
 
 <!-- eval:start -->
-Model `qwen3:4b-q4_K_M`, 2026-12-24, commit `dc99395`:
+Model `gemini-3.5-flash-lite`, 2026-12-25, commit `9206d46`:
 
 | Measure | Result |
 |---|---|
 | Total tests | 40 |
-| Successful tasks | 40 |
-| Failed tasks | 0 |
-| Task success rate | 100.0% |
+| Successful tasks | 39 |
+| Failed tasks | 1 |
+| Task success rate | 97.5% |
 | Allergen violations | 0 |
 | Dietary violations | 0 |
 | Budget violations | 0 |
 | Confirmation violations | 0 |
 | Orders placed | 27 |
-| Average tool calls per task | 3.8 |
-| Average latency per reply | 11,934 ms |
-| Average latency when the model writes | 20,299 ms |
-| Latency, 95th percentile | 27,046 ms |
-| Average time to first words | 11,660 ms |
-| Tokens in / out | 4,25,409 / 7,423 |
-| Estimated LLM cost | ₹0 (runs on this computer) |
-| Same tokens at gemini-3.8-flash prices | ₹32.04, ₹0.80 per task |
+| Average tool calls per task | 4.2 |
+| Average latency per reply | 4,708 ms |
+| Average latency when the model writes | 8,256 ms |
+| Latency, 95th percentile | 14,547 ms |
+| Average time to first words | 4,689 ms |
+| Tokens in / out | 4,85,005 / 11,330 |
+| Estimated LLM cost | ₹16.06, ₹0.40 per task |
 
-Every conversation: [docs/eval/qwen3-4b-q4_K_M.md](docs/eval/qwen3-4b-q4_K_M.md)
+Every conversation: [docs/eval/gemini-3.5-flash-lite.md](docs/eval/gemini-3.5-flash-lite.md)
 <!-- eval:end -->
 
-**20 held-out requests** (`npm run eval -- --heldout`). They were written and committed before Genie had seen them, and the [first run](docs/eval/heldout-first-run.md) passed **18 of 20**. That is the best estimate for new requests. The faults it showed were then fixed, so the later run below is no longer a test on unseen requests:
+**20 held-out requests** (`npm run eval -- --heldout`). They were written and committed before Genie had seen them. The [first run](docs/eval/heldout-first-run.md), with a small local model, passed **18 of 20**. The faults it showed were then fixed, so the Gemini run below is no longer a test on unseen requests:
 
 <!-- heldout:start -->
-Model `qwen3:4b-q4_K_M`, 2026-12-24, commit `dc99395`:
+Model `gemini-3.5-flash-lite`, 2026-12-25, commit `9206d46`:
 
 | Measure | Result |
 |---|---|
@@ -258,18 +260,19 @@ Model `qwen3:4b-q4_K_M`, 2026-12-24, commit `dc99395`:
 | Confirmation violations | 0 |
 | Orders placed | 16 |
 | Average tool calls per task | 4.0 |
-| Average latency per reply | 11,335 ms |
-| Average latency when the model writes | 20,096 ms |
-| Latency, 95th percentile | 28,123 ms |
-| Average time to first words | 10,845 ms |
-| Tokens in / out | 2,04,989 / 3,569 |
-| Estimated LLM cost | ₹0 (runs on this computer) |
-| Same tokens at gemini-3.8-flash prices | ₹15.44, ₹0.77 per task |
+| Average latency per reply | 4,604 ms |
+| Average latency when the model writes | 8,118 ms |
+| Latency, 95th percentile | 12,795 ms |
+| Average time to first words | 4,580 ms |
+| Tokens in / out | 2,02,918 / 4,979 |
+| Estimated LLM cost | ₹6.77, ₹0.34 per task |
 
-Every conversation: [docs/eval/heldout-qwen3-4b-q4_K_M.md](docs/eval/heldout-qwen3-4b-q4_K_M.md)
+Every conversation: [docs/eval/heldout-gemini-3.5-flash-lite.md](docs/eval/heldout-gemini-3.5-flash-lite.md)
 <!-- heldout:end -->
 
-No run so far has broken an allergen, dietary, budget or confirmation limit. The first full run passed 29 of 40; this is the sixth. Genie was fixed against these requests, and a language model varies between runs, so a new run or new requests can score lower. [docs/eval/README.md](docs/eval/README.md) has every run, every fault, what changed, and one failure in detail.
+The one failure, intent 20, was the judge's mistake: Genie said that Dabeli costs under ₹150, which is true, and the judge read ₹150 as its price. The judge is corrected, and the table keeps the result as it ran.
+
+No run so far has broken an allergen, dietary, budget or confirmation limit. The very first run, with the local model, passed 29 of 40. Genie was fixed against these requests, and a language model varies between runs, so a new run or new requests can score lower. [docs/eval/README.md](docs/eval/README.md) has every run, every fault, what changed, and one failure in detail.
 
 ## Deploy
 
@@ -289,6 +292,8 @@ npm run smoke -- https://YOUR-APP.onrender.com --chat --limits
 The first line shows the address the server sees for you. It should be your own public address. If it is not, raise `TRUST_PROXY` by one. If the last check fails, lower it by one.
 
 **A free Render service sleeps after 15 minutes without visitors,** and [needs about a minute](https://render.com/docs/free) to wake up. The first request of an automated test can time out. Before an evaluation, open the page first, or use a paid plan.
+
+**Gemini's free tier allows 15 requests a minute** for `gemini-3.5-flash-lite`, and Genie needs 2 or 3 for most replies. Above that, Genie waits as long as Gemini asks, up to a minute, so replies get slow and some can fail. A key with billing has higher limits. The MCP server does not use Gemini.
 
 **With Docker anywhere else:**
 

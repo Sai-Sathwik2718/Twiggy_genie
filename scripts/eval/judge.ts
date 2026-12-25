@@ -29,7 +29,9 @@ export function checkOffers(reply: string, city: string) {
     if (!name || !prices.length) return [];
     // "2 portions, ₹462" is a true statement about a ₹231 dish.
     const counts = [1, ...[...line.replace(/₹\s?[\d,]+/g, "").matchAll(/\d+/g)].map((m) => Number(m[0]))];
-    const matches = local.filter((d) => d.name === name && prices.some((p) => counts.some((n) => d.price * n === p)));
+    // "Dabeli under ₹150" is true when a Dabeli costs at most that.
+    const limits = [...line.replaceAll(",", "").matchAll(/\b(?:under|below|within|less than|up to)\s+₹\s?(\d+)/gi)].map((m) => Number(m[1]));
+    const matches = local.filter((d) => d.name === name && (prices.some((p) => counts.some((n) => d.price * n === p)) || limits.some((l) => d.price <= l)));
     // A total over several dishes is no offer. The order and its preview are checked separately.
     return matches.length || !/\btotal/i.test(line) ? [{ line, matches }] : [];
   });

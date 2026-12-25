@@ -10,14 +10,14 @@ A phase is ticked only after its checks have run and passed.
 - [x] 6. Guardrail service
 - [x] 7. MCP server
 - [x] 8. Confirmation and order lifecycle
-- [x] 9. Genie agent (live-tested only with a small local model, qwen3 4B; not yet with Gemini)
-- [x] 10. Web app and streaming (browser-tested with a scripted model; not yet with Gemini)
-- [x] 11. Evaluation script (with a small local model, qwen3 4B, from 29 to 40 of 40 sample intents; not yet with Gemini)
+- [x] 9. Genie agent (live-tested with a small local model, qwen3 4B, and with Gemini)
+- [x] 10. Web app and streaming (browser-tested with a scripted model)
+- [x] 11. Evaluation script (with a small local model, qwen3 4B, from 29 to 40 of 40 sample intents)
 - [x] 12. Security testing: 10 faults found and fixed, see [SECURITY.md](SECURITY.md)
 - [x] 13. Documentation and deployment files: the image was tested under the limits of a free host, and the README from a fresh clone
-- [ ] 13b. Public deployment: needs the owner's Neon and Render accounts
+- [ ] 13b. Public deployment: live at https://twiggy-genie-yy50.onrender.com. Accounts, all MCP tools, live updates and the login limit are checked there. Genie's chat is still to be checked with the new model
 - [x] 14. Final evaluation and publication: 40 of 40 sample intents and 18 of 20 requests Genie had not seen, on a local model, and every requirement [mapped to code and a test](ACCEPTANCE.md)
-- [ ] 14b. Evaluation with Gemini: needs the owner's API key
+- [x] 14b. Evaluation with Gemini (`gemini-3.5-flash-lite`): 39 of 40 sample intents and 20 of 20 held-out requests
 
 Found along the way:
 
