@@ -8,7 +8,7 @@ import { chat } from "../support/genie.ts";
 /** A local HTTP server that answers in the OpenAI streaming format. */
 let server: Server;
 let base = "";
-let answers: { status?: number; headers?: Record<string, string>; lines?: unknown[]; cut?: boolean }[] = [];
+let answers: { status?: number; headers?: Record<string, string>; lines?: unknown[]; cut?: boolean; silent?: boolean }[] = [];
 let bodies: any[] = [];
 beforeAll(async () => {
   server = createServer(async (req, res) => {
@@ -16,6 +16,7 @@ beforeAll(async () => {
     for await (const c of req) raw += c;
     bodies.push({ auth: req.headers.authorization, ...JSON.parse(raw) });
     const a = answers.shift() ?? { status: 500 };
+    if (a.silent) return;
     res.writeHead(a.status ?? 200, a.headers);
     const out = Buffer.from((a.lines ?? []).map((l) => `data: ${JSON.stringify(l)}\n\n`).join("") + (a.cut ? "" : "data: [DONE]\n\n"));
     // Odd sizes split characters and events across packets.
@@ -25,12 +26,12 @@ beforeAll(async () => {
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
 });
-afterAll(() => void server.close());
+afterAll(() => void (server.closeAllConnections(), server.close()));
 beforeEach(() => void ((answers = []), (bodies = [])));
 
-const ask = async () => {
+const ask = async (firstMs?: number) => {
   let shown = "";
-  const reply = await new OpenAiCompatibleModel({ baseUrl: base, model: "m", apiKey: "k", reasoningEffort: "low" }, 5).chat({
+  const reply = await new OpenAiCompatibleModel({ baseUrl: base, model: "m", apiKey: "k", reasoningEffort: "low" }, 5, firstMs).chat({
     messages: [{ role: "user", content: "hi" }], tools: [{ name: "t", description: "d", parameters: { type: "object" } }], onText: (d) => (shown += d),
   });
   return { ...reply, shown };
@@ -40,6 +41,13 @@ const delta = (d: object, finish_reason: string | null = null) => ({ choices: [{
 it("counts thinking tokens that appear only in the total", async () => {
   answers = [{ lines: [delta({ content: "hi" }, "stop"), { choices: [], usage: { prompt_tokens: 100, completion_tokens: 5, total_tokens: 145 } }] }];
   expect((await ask()).usage).toEqual({ prompt_tokens: 100, completion_tokens: 45 });
+});
+it("tries again when an answer does not begin in time, and gives up after three attempts", async () => {
+  answers = [{ silent: true }, { lines: [delta({ content: "here" }, "stop")] }];
+  expect((await ask(700)).text).toBe("here");
+  answers = [{ silent: true }, { silent: true }, { silent: true }];
+  await expect(ask(700)).rejects.toThrow("no answer within 0.7 s");
+  expect(bodies).toHaveLength(5);
 });
 it("streams text and reads usage", async () => {
   answers = [{ lines: [delta({ content: "₹120 " }), delta({ content: "डोसा" }, "stop"), { choices: [], usage: { prompt_tokens: 9, completion_tokens: 4 } }] }];

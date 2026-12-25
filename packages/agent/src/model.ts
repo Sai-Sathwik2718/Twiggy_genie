@@ -32,13 +32,19 @@ const wait = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener("abort", () => (clearTimeout(t), fail(signal.reason)), { once: true });
   });
 
+/** The longest one model call may take, retries included. */
+const TOTAL_MS = 90_000;
+
 /** Any OpenAI-compatible chat completions endpoint with tool calling: Gemini, Groq, OpenRouter, Ollama. */
 export class OpenAiCompatibleModel implements ChatModel {
   private readonly config: LlmConfig;
   private readonly retryMs: number;
-  constructor(config: LlmConfig, retryMs = 1000) {
+  private readonly firstMs: number;
+  /** `firstMs` is how long to wait for an answer to begin before trying again. A model on this computer may first have to load. */
+  constructor(config: LlmConfig, retryMs = 1000, firstMs = /^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(config.baseUrl) ? TOTAL_MS : 25_000) {
     this.config = config;
     this.retryMs = retryMs;
+    this.firstMs = firstMs;
   }
 
   async chat({ messages, tools, onText, signal }: ChatRequest): Promise<Reply> {
@@ -48,15 +54,19 @@ export class OpenAiCompatibleModel implements ChatModel {
       ...(tools.length && { tools: tools.map((t) => ({ type: "function", function: t })) }),
       ...(reasoningEffort && { reasoning_effort: reasoningEffort }),
     });
+    // One limit for all attempts together, because the user is waiting.
+    const limit = AbortSignal.timeout(TOTAL_MS);
     for (let attempt = 0; ; attempt++) {
-      const limit = AbortSignal.timeout(90_000);
-      const both = signal ? AbortSignal.any([signal, limit]) : limit;
+      const slow = new AbortController();
+      const timer = setTimeout(() => slow.abort(new Error(`no answer within ${this.firstMs / 1000} s`)), this.firstMs);
+      const both = AbortSignal.any([limit, slow.signal, ...(signal ? [signal] : [])]);
       let problem: string;
       let after = 0;
       try {
         const res = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
           method: "POST", signal: both, body, headers: { "Content-Type": "application/json", ...(apiKey && { Authorization: `Bearer ${apiKey}` }) },
         });
+        clearTimeout(timer);
         if (res.ok) return await this.read(res, onText);
         problem = `HTTP ${res.status}: ${(await res.text()).replace(/\s+/g, " ").slice(0, 300)}`;
         if (res.status !== 429 && res.status < 500) throw new ModelError(problem);
@@ -66,8 +76,10 @@ export class OpenAiCompatibleModel implements ChatModel {
         // Once text has been shown, starting again would show it twice.
         if (err instanceof ModelError) throw err;
         problem = err instanceof Error ? err.message : String(err);
+      } finally {
+        clearTimeout(timer);
       }
-      if (attempt >= 2 || after > 20_000) throw new ModelError(problem);
+      if (attempt >= 2 || limit.aborted || after > 20_000) throw new ModelError(problem);
       await wait(Math.max(after, this.retryMs * 2 ** attempt), signal);
     }
   }

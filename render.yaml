@@ -22,6 +22,6 @@ services:
       - key: LLM_REASONING_EFFORT
         value: low
       - key: TRUST_PROXY
-        value: "2" # confirm with: npm run smoke -- https://YOUR-APP.onrender.com --limits
+        value: "3" # Cloudflare and Render's own. Confirm with: npm run smoke -- https://YOUR-APP.onrender.com --limits
       - key: CHAT_TURNS_PER_HOUR
         value: "300"
