@@ -8,7 +8,7 @@ import { chat } from "../support/genie.ts";
 /** A local HTTP server that answers in the OpenAI streaming format. */
 let server: Server;
 let base = "";
-let answers: { status?: number; headers?: Record<string, string>; lines?: unknown[]; cut?: boolean; silent?: boolean }[] = [];
+let answers: { status?: number; headers?: Record<string, string>; lines?: unknown[]; body?: string; cut?: boolean; silent?: boolean }[] = [];
 let bodies: any[] = [];
 beforeAll(async () => {
   server = createServer(async (req, res) => {
@@ -18,6 +18,7 @@ beforeAll(async () => {
     const a = answers.shift() ?? { status: 500 };
     if (a.silent) return;
     res.writeHead(a.status ?? 200, a.headers);
+    if (a.body) return void res.end(a.body);
     const out = Buffer.from((a.lines ?? []).map((l) => `data: ${JSON.stringify(l)}\n\n`).join("") + (a.cut ? "" : "data: [DONE]\n\n"));
     // Odd sizes split characters and events across packets.
     for (let i = 0; i < out.length; i += 7) res.write(out.subarray(i, i + 7));
@@ -64,6 +65,15 @@ it("joins tool calls and keeps provider fields such as thought signatures", asyn
     { id: "a", type: "function", function: { name: "x", arguments: '{"q":"dosa"}' }, extra_content: { google: { thought_signature: "SIG==" } } },
     { id: "b", type: "function", function: { name: "y", arguments: "{}" } },
   ]);
+});
+it("waits as long as Gemini asks in the body of the answer, but not for a daily limit", async () => {
+  const limited = (delay: string) => ({ status: 429, body: JSON.stringify([{ error: { code: 429, details: [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: delay }] } }], null, 2) });
+  answers = [limited("0.6s"), { lines: [delta({ content: "ok" }, "stop")] }];
+  const began = Date.now();
+  expect((await ask()).text).toBe("ok");
+  expect(Date.now() - began).toBeGreaterThanOrEqual(590);
+  answers = [limited("30000s")];
+  await expect(ask()).rejects.toThrow("HTTP 429");
 });
 it("retries a busy or broken provider, but not a bad request or a half-shown answer", async () => {
   const good = { lines: [delta({ content: "ok" }, "stop")] };

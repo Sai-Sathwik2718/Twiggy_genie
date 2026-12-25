@@ -295,5 +295,5 @@ The first line shows the address the server sees for you. It should be your own 
 ```bash
 docker build -t twiggy-genie .
 docker run -p 8787:8787 -e DATABASE_URL=... -e JWT_SECRET=... -e LLM_API_KEY=... \
-  -e LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai -e LLM_MODEL=gemini-3.8-flash twiggy-genie
+  -e LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai -e LLM_MODEL=gemini-3.5-flash-lite twiggy-genie
 ```

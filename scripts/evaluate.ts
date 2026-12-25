@@ -4,6 +4,7 @@
  *   npm run eval -- --ids 1,6,39    only these
  *   npm run eval -- --heldout       20 requests that Genie was not developed against
  *   npm run eval -- --parallel 4    several users at once, for a hosted model
+ *   npm run eval -- --pause 20      waits 20 seconds between tasks, for a free model with a limit per minute
  *   npm run eval -- --save          also writes docs/eval/<model>.md and the table in the README
  * Uses the LLM_* settings and a throwaway database. Needs: npm run db:up
  */
@@ -24,7 +25,7 @@ const { start } = await import("../apps/api/src/index.ts");
 const { runIntent } = await import("./eval/run.ts");
 const { heldOut } = await import("./eval/heldout.ts");
 
-const { values: args } = parseArgs({ options: { ids: { type: "string" }, parallel: { type: "string", default: "1" }, save: { type: "boolean", default: false }, heldout: { type: "boolean", default: false } } });
+const { values: args } = parseArgs({ options: { ids: { type: "string" }, parallel: { type: "string", default: "1" }, pause: { type: "string", default: "0" }, save: { type: "boolean", default: false }, heldout: { type: "boolean", default: false } } });
 const wanted = args.ids?.split(",").map(Number);
 const intents = (args.heldout ? heldOut.map((h) => h.intent) : loadDataset().intents).filter((i) => !wanted || wanted.includes(i.id));
 if (!intents.length) throw new Error("No intent has one of these ids.");
@@ -63,6 +64,7 @@ try {
   let down = 0;
   await Promise.all(Array.from({ length: Math.max(1, Number(args.parallel)) }, async () => {
     for (let intent = queue.shift(); intent; intent = queue.shift()) {
+      if (results.length) await new Promise((ok) => setTimeout(ok, Number(args.pause) * 1000));
       const h = args.heldout ? heldOut.find((x) => x.intent === intent) : undefined;
       const r = await runIntent(server.url, intent, h?.plan, h?.sent);
       results.push(r);

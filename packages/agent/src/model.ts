@@ -34,6 +34,8 @@ const wait = (ms: number, signal?: AbortSignal) =>
 
 /** The longest one model call may take, retries included. */
 const TOTAL_MS = 90_000;
+/** Limits per minute pass within a minute. Longer ones, such as per day, are not worth waiting for. */
+const LONGEST_WAIT_MS = 60_000;
 
 /** Any OpenAI-compatible chat completions endpoint with tool calling: Gemini, Groq, OpenRouter, Ollama. */
 export class OpenAiCompatibleModel implements ChatModel {
@@ -68,9 +70,11 @@ export class OpenAiCompatibleModel implements ChatModel {
         });
         clearTimeout(timer);
         if (res.ok) return await this.read(res, onText);
-        problem = `HTTP ${res.status}: ${(await res.text()).replace(/\s+/g, " ").slice(0, 300)}`;
+        const answer = await res.text();
+        problem = `HTTP ${res.status}: ${answer.replace(/\s+/g, " ").slice(0, 300)}`;
         if (res.status !== 429 && res.status < 500) throw new ModelError(problem);
-        after = Number(res.headers.get("retry-after")) * 1000 || 0;
+        // Gemini says how long to wait only in the body: "retryDelay": "5s".
+        after = Number(res.headers.get("retry-after") ?? /"retryDelay":\s*"([\d.]+)s"/.exec(answer)?.[1]) * 1000 || 0;
       } catch (err) {
         signal?.throwIfAborted();
         // Once text has been shown, starting again would show it twice.
@@ -79,7 +83,7 @@ export class OpenAiCompatibleModel implements ChatModel {
       } finally {
         clearTimeout(timer);
       }
-      if (attempt >= 2 || limit.aborted || after > 20_000) throw new ModelError(problem);
+      if (attempt >= 2 || limit.aborted || after > LONGEST_WAIT_MS) throw new ModelError(problem);
       await wait(Math.max(after, this.retryMs * 2 ** attempt), signal);
     }
   }

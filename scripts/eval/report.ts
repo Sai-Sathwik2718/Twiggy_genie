@@ -1,9 +1,10 @@
 import type { Kind } from "./judge.ts";
 import type { Result } from "./run.ts";
 
-/** USD per million tokens. The Gemini price doubles on 1 January 2027. */
+/** USD per million tokens, paid tier. The price of 3.8 Flash doubles on 1 January 2027. */
 const PRICES: Record<string, (at: Date) => { input: number; output: number }> = {
   "gemini-3.8-flash": (at) => (at < new Date("2027-01-01") ? { input: 0.75, output: 3.75 } : { input: 1.5, output: 7.5 }),
+  "gemini-3.5-flash-lite": () => ({ input: 0.3, output: 2.5 }),
 };
 const REFERENCE = "gemini-3.8-flash";
 /** Rate of 18 December 2026. */
