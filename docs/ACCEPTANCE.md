@@ -43,5 +43,4 @@ Each requirement of the brief, where it is implemented, and the test that proves
 
 ## Still to do
 
-- **Genie's chat on the live server.** Everything else is checked there with `npm run smoke`.
 - **Claude Desktop and Cursor.** The README has the settings. Nobody has clicked through them yet.
